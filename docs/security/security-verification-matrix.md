@@ -36,9 +36,9 @@
 > 再对产出的文件运行 `summarize --markdown` 并替换下表。`e2e-evidence.py check <文件>` 的退出码：
 > 0 = 可作为发布证据，3 = 无失败但不完整，1 = 失败或证据无效。
 
-证据文件：[`evidence/e2e-20261130T124221Z-fe67533.json`](evidence/e2e-20261130T124221Z-fe67533.json)
+证据文件：[`evidence/e2e-20261130T131857Z-d85b4b2.json`](evidence/e2e-20261130T131857Z-d85b4b2.json)
 
-证据：commit fe67533 · 2026-11-30T12:42:21Z · macOS 27.2.1 (26B131) Mac14,6
+证据：commit d85b4b2 · 2026-11-30T13:18:57Z · macOS 27.2.1 (26B131) Mac14,6
 
 | 不变量 | e2e 结果 | 相关套件 | 未验证的断言 |
 | --- | --- | --- | --- |
