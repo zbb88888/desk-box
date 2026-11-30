@@ -45,8 +45,10 @@ public enum BuildRevision {
     /// 空间有限的地方（GUI 提示条）点名哪几条：严重的优先，同级里新的优先。
     public static func headlineFixes(daemonRevision: Int?, limit: Int = 3) -> [String] {
         let missing = notableDaemonFixes.filter { daemonRevision == nil || $0.revision > daemonRevision! }
-        let ordered = missing.filter(\.severe).reversed() + missing.filter { !$0.severe }.reversed()
-        return ordered.prefix(limit).map(\.summary)
+        // 写成显式的数组与闭包：CI 上较旧的编译器对这里的 `reversed()` / key path 推断不出类型。
+        let severe: [String] = Array(missing.filter { $0.severe }.map { $0.summary }.reversed())
+        let minor: [String] = Array(missing.filter { !$0.severe }.map { $0.summary }.reversed())
+        return Array((severe + minor).prefix(limit))
     }
 
     public enum Skew: Equatable, Sendable {
