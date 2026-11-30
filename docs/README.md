@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M71 OCI 校验与凭据域 ID](design/m71-oci-gid-domain-id-and-core-hardening.md)：OCI 校验补上 gid 与控制字符；凭据域 ID 只接受 ASCII；核心库里一处越界崩溃。
 - [M70 grant 的 path 范围与解码校验](design/m70-grant-path-scope-and-validated-decoding.md)：凭据 grant 的 path 前缀按段判定并拒绝歧义路径；解码不再绕过校验。
 - [M69 候选重建（含 M68）](design/m69-candidate-rebuilt-with-m68.md)：候选 guest 按当前源码重建，doctor 对它无发现。
 - [M68 失败的下载不留痕迹](design/m68-failed-broker-download-leaves-nothing.md)：broker 下载失败时不再留下空文件，也不再清空 inbound 里已有的同名文件。

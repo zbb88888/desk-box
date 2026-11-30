@@ -186,6 +186,11 @@ public enum WorkloadSpecCompiler {
                     return SpecCompileResult(spec: .empty, decisions: decisions, rejection: rejection)
                 }
             case .unixUser(let parsedUID, let parsedGID):
+                // M71：`1000:0`——uid 不是 root，但主组是 root 组。此前照单全收。
+                if parsedGID == 0 && !policy.allowGuestRoot {
+                    let rejection = Decision.deny(.specUserRootDenied, "镜像要求 root 组（gid 0）；按策略拒绝")
+                    return SpecCompileResult(spec: .empty, decisions: decisions, rejection: rejection)
+                }
                 uid = parsedUID
                 gid = parsedGID ?? policy.nonRootGID
             case .invalid:
@@ -288,7 +293,8 @@ public enum WorkloadSpecCompiler {
 
     private static func parsePort(_ raw: String) -> ServicePort? {
         let parts = raw.split(separator: "/")
-        guard let port = UInt16(parts[0]), port > 0 else { return nil }
+        // M71：`""` 与 `"/"` 切出来是空数组——此前直接取 parts[0]，越界崩溃（输入来自镜像配置）。
+        guard let first = parts.first, let port = UInt16(first), port > 0 else { return nil }
         guard parts.count <= 2 else { return nil }
         let transport: ServicePort.Transport
         if parts.count == 2 {

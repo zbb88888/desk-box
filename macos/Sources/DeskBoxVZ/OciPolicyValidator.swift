@@ -25,6 +25,11 @@ public enum OciPolicyError: Error, Equatable, CustomStringConvertible {
     case envValueTooLong(String)
     case envPairsMalformed(String)
     case uidNotNobody(Int)
+    /// M71：gid 同样只允许 nobody。
+    case gidNotNobody(Int)
+    /// M71：参数 / 环境值里的 NUL 与控制字符。
+    case argumentContainsControlCharacter(Int)
+    case envValueContainsControlCharacter(String)
     case privilegedRequested
     case mountOutsideWorkspace(String)
     case mountSourceSuspicious(String)
@@ -39,6 +44,9 @@ public enum OciPolicyError: Error, Equatable, CustomStringConvertible {
         case .envValueTooLong(let k): return "环境值超长: \(k)"
         case .envPairsMalformed(let s): return "环境值格式非法（K=V）: \(s)"
         case .uidNotNobody(let u): return "process.user.uid 仅允许 nobody 65534；拒绝 uid=\(u)"
+        case .gidNotNobody(let g): return "process.user.gid 仅允许 nobody 65534；拒绝 gid=\(g)"
+        case .argumentContainsControlCharacter(let i): return "process.args[\(i)] 含有 NUL 或控制字符"
+        case .envValueContainsControlCharacter(let k): return "环境值含有 NUL 或控制字符: \(k)"
         case .privilegedRequested: return "linux.privileged 及任何扩权特性 fail-closed 拒绝"
         case .mountOutsideWorkspace(let d): return "mount destination 必须在 /workspace 之下: \(d)"
         case .mountSourceSuspicious(let s): return "mount source 不允许（绝对路径/dev/proc/sys）: \(s)"
@@ -71,6 +79,14 @@ public enum OciPolicyValidator {
             throw OciPolicyError.cwdNotUnderWorkspace(spec.process.cwd)
         }
         if let user = spec.process.user, user.uid != 65534 { throw OciPolicyError.uidNotNobody(user.uid) }
+        // M71：此前只看 uid。`{"uid":65534,"gid":0}`（root 组）能通过校验——workload 实际以 65534:65534 运行，
+        // 所以这不是提权，而是「请求了一样东西、校验通过、实际给的是另一样」：与这里其它检查的做法（拒绝，不静默改写）不一致。
+        if let user = spec.process.user, user.gid != 65534 { throw OciPolicyError.gidNotNobody(user.gid) }
+        // M71：参数最终是 guest 里的 C 字符串——NUL 会把它截断（校验看到的与实际执行的不是同一个参数）；
+        // 其它控制字符会进到日志与终端里。
+        for (index, argument) in spec.process.args.enumerated() where Self.containsControlCharacter(argument) {
+            throw OciPolicyError.argumentContainsControlCharacter(index)
+        }
         if spec.linux?.privileged == true { throw OciPolicyError.privilegedRequested }
         if let namespaces = spec.linux?.namespaces {
             for ns in namespaces where ns.path != nil {
@@ -97,6 +113,7 @@ public enum OciPolicyValidator {
                 let value = String(item[item.index(after: eq)...])
                 guard envKeyValid(key) else { throw OciPolicyError.envKeyInvalid(key) }
                 guard value.count <= 160 else { throw OciPolicyError.envValueTooLong(key) }
+                guard !Self.containsControlCharacter(value) else { throw OciPolicyError.envValueContainsControlCharacter(key) }
                 env[key] = value
             }
         }
@@ -115,6 +132,11 @@ public enum OciPolicyValidator {
             rootfsURL = resolved
         }
         return ResolvedWorkload(argv: spec.process.args, cwd: spec.process.cwd, env: env, rootfsURL: rootfsURL)
+    }
+
+    /// NUL、C0 控制字符（含换行 / 回车 / ESC）与 DEL。制表符允许。
+    static func containsControlCharacter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { ($0.value < 0x20 && $0 != "\t") || $0.value == 0x7F }
     }
 
     private static func envKeyValid(_ key: String) -> Bool {

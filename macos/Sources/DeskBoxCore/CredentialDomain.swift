@@ -22,7 +22,12 @@ public struct CredentialDomainID: Sendable, Hashable, Codable, CustomStringConve
     /// 域 ID 会进入路径（凭据文件名、快照 AAD、决策记录），因此必须限制字符集。
     public var isValid: Bool {
         guard !raw.isEmpty, raw.count <= 32 else { return false }
-        return raw.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" || $0 == "_" }
+        // M71：按 ASCII 判定。此前用 `Character.isLowercase` / `isNumber`——它们是 Unicode 语义：
+        // 西里尔字母的 "wоrk"、全角的 "ａｂｃ"、"é"、"²"、阿拉伯数字 "٣"、汉字数字 "一" 都能通过，
+        // 与注释和报错里写的 `[a-z0-9_-]` 不符。域 ID 会进文件名、快照的附加认证数据和决策记录。
+        return raw.unicodeScalars.allSatisfy {
+            ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_"
+        }
     }
 
     public static func < (lhs: CredentialDomainID, rhs: CredentialDomainID) -> Bool {
@@ -208,6 +213,11 @@ public struct DomainRegistry: Sendable {
     /// 解析并确认策略文件存在（供 broker 使用；缺文件即拒绝，不静默无网）。
     public func resolveForBroker(_ requested: CredentialDomainID?) throws -> (domain: CredentialDomain, policyURL: URL?, credentialsURL: URL?) {
         let domain = try resolve(requested)
+        // M71：这里自己再校验一次文件名。`validated()` 只在 `load` 里调用，而这个类型可以直接构造
+        //（broker 的调用点就是）——此前那样构造出来的注册表会把 `../x` 原样拼进路径。
+        for file in [domain.brokerPolicyFile, domain.brokerCredentialsFile].compactMap({ $0 }) {
+            try Self.validateRelativeFileName(file, domain: domain.domainID)
+        }
         var policyURL: URL?
         if let file = domain.brokerPolicyFile {
             let url = credentialRoot.appendingPathComponent(file)
