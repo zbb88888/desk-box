@@ -4,7 +4,7 @@
 #                                 → 成功后设置 PATCHED_MANIFEST；不可用时打印 SKIP 结果并 exit 0；
 #                                   guest 源码编译失败时打印 FAIL 结果并 exit 1。
 #   variant（M46）：缺省是普通夹具；`faults` = 用 -DDBX_TEST_FAULTS 编译（带仅用于测试的故障注入），
-#                   并用本机开发密钥签名（有的话）。两种夹具各自缓存。
+#                   并用本机开发密钥签名（有的话）；`slowboot`（M60）= 握手之前先等 20 秒。各自缓存。
 #
 # 构建约 30 秒。e2e-all.sh 通过 E2E_PATCHED_GUEST_DIR 让同一次运行里的多个套件共用一份；
 # 单独运行时构建在自己的临时目录里，退出即删。
@@ -36,6 +36,9 @@ patched_guest_prepare() {
     if [ "$variant" = faults ]; then
       cflags="-DDBX_TEST_FAULTS"
       [ -f "$root/guest/dev-sign-key.local" ] && signkey="$root/guest/dev-sign-key.local"
+    elif [ "$variant" = slowboot ]; then
+      # M60：握手之前先等 20 秒（引导超时的测试用；这台 guest 永远来不及在测试的超时内握手）。
+      cflags="-DDBX_TEST_BOOT_DELAY_SECONDS=20"
     fi
     if ! PATCHED_GUEST_CFLAGS="$cflags" PATCHED_GUEST_SIGN_KEY="$signkey" \
          "$root/scripts/build-patched-guest.sh" "$root/guest" "$dir" >"$dir/build.log" 2>&1; then

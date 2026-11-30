@@ -189,6 +189,36 @@ grep -q '(last status: [a-z]*/[A-Za-z]*)' "$E2E_WORK/a6.out" && grep -q 'boot-ti
 "$BIN" shutdown --daemon-sock "$S2" >/dev/null 2>&1
 e2e_wait_exit "$DAEMON_PID" 100 && pass "第二个 daemon 已退出" || fail "第二个 daemon 未退出"
 
+# ---------- A7（M60）：console 有输出时的超时——报出来的必须是 console 的**结尾** ----------
+# 夹具 guest 在握手之前先等 20 秒；宿主的引导超时设为 5 秒。此前 CRLF 的 console 整段被当成一行、
+# 再从头截断：报错里的「最后几行」其实是 console 的开头（M59 修复；这里是它的真机验证）。
+SLOW_MANIFEST=$(
+  export E2E_PATCHED_GUEST_DIR="${E2E_PATCHED_GUEST_DIR:-$E2E_WORK/patched-guest}"
+  . "$E2E_ROOT/scripts/lib/patched-guest.sh"
+  patched_guest_prepare m26 slowboot >"$E2E_WORK/slow-fixture.log" 2>&1
+  printf '%s' "${PATCHED_MANIFEST:-}"
+)
+if [ -n "$SLOW_MANIFEST" ] && [ -f "$SLOW_MANIFEST" ]; then
+  S3="$E2E_WORK/t3.sock"
+  DBX_BOOT_TIMEOUT_SECONDS=5 e2e_start_daemon "$S3" "$E2E_WORK/daemon-timeout3.log" || die "第三个 daemon 未就绪"
+  "$BIN" run --daemon-sock "$S3" "$SLOW_MANIFEST" --memory-mib 1024 --cpus 1 --allow-unsigned-manifest >"$E2E_WORK/a7.out" 2>&1 && RC=0 || RC=$?
+  TAIL=$(sed -n 's/.*| console: //p' "$E2E_WORK/a7.out" | head -1)
+  [ "$RC" != 0 ] && grep -q 'DBX-BOOT-TIMEOUT: bootstrap did not reach running within 5s' "$E2E_WORK/a7.out" \
+    && pass "A7 对照：夹具 guest 没有在 5 秒内握手，run 以 DBX-BOOT-TIMEOUT 失败" || fail "A7 rc=$RC $(cut -c1-300 "$E2E_WORK/a7.out")"
+  printf '%s' "$TAIL" | grep -q 'TEST delaying the handshake' \
+    && pass "A7 报错里的 console 线索包含 guest 打出的最后一行（…$(printf '%s' "$TAIL" | tail -c 60)）" || fail "A7 报错里没有 console 的最后一行：[$TAIL]"
+  printf '%s' "$TAIL" | grep -q ' ⏎ ' && pass "A7 console 线索是切开的最后几行（CRLF 被正确处理）" || fail "A7 console 线索没有分行：[$TAIL]"
+  ! printf '%s' "$TAIL" | grep -q 'Booting Linux' && pass "A7 报错里没有 console 的开头" || fail "A7 报错里是 console 的开头：[$(printf '%s' "$TAIL" | cut -c1-120)]"
+  N_CONSOLE=$(grep -c 'boot-timeout sandbox=.* console| ' "$E2E_WORK/daemon-timeout3.log" || true)
+  [ "${N_CONSOLE:-0}" -ge 3 ] && grep 'console| ' "$E2E_WORK/daemon-timeout3.log" | tail -1 | grep -q 'TEST delaying the handshake' \
+    && pass "A7 daemon 日志逐行记下了 console 的结尾（$N_CONSOLE 行，最后一行是 guest 的最后一行）" || fail "A7 daemon 日志：$N_CONSOLE 行；最后：$(grep 'console| ' "$E2E_WORK/daemon-timeout3.log" | tail -1 | cut -c1-160)"
+  grep -q '(last status: pending/notConnected)' "$E2E_WORK/a7.out" && pass "A7 报错说明了握手停在哪一步（guest 还没有连上来）" || fail "A7 没有握手状态：$(cut -c1-200 "$E2E_WORK/a7.out")"
+  [ "$("$BIN" ps --daemon-sock "$S3" 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "A7 超时的沙箱没有留在列表里" || fail "A7 遗留：$("$BIN" ps --daemon-sock "$S3" 2>&1 | head -2)"
+  "$BIN" shutdown --daemon-sock "$S3" >/dev/null 2>&1
+  e2e_wait_exit "$DAEMON_PID" 100 && pass "A7 第三个 daemon 已退出" || fail "A7 第三个 daemon 未退出"
+else
+  skip "A7 console 有输出时的引导超时：需要补丁版 guest 夹具（交叉编译器）：$(tail -1 "$E2E_WORK/slow-fixture.log" 2>/dev/null | cut -c1-120)"
+fi
 [ "$(residue)" = 0 ] && pass "全部结束 cow-root 零残留" || fail "残留 $(residue) 个文件"
 
 e2e_finish

@@ -1718,6 +1718,16 @@ int main(void) {
     const char *diag = "Desk Box bootstrap: starting\n";
     write(STDOUT_FILENO, diag, strlen(diag));
     fsync(STDOUT_FILENO);
+#ifdef DBX_TEST_BOOT_DELAY_SECONDS
+    /* M60：**仅用于测试**。握手之前先等一会儿——让宿主的引导超时在「console 已经有输出」的情况下触发，
+     * 用来验证超时报错里引用的是 console 的结尾。正式构建不定义这个宏，这段代码不存在。 */
+    {
+        const char *slow = "Desk Box bootstrap: TEST delaying the handshake\n";
+        (void)write(STDOUT_FILENO, slow, strlen(slow));
+        fsync(STDOUT_FILENO);
+        sleep(DBX_TEST_BOOT_DELAY_SECONDS);
+    }
+#endif
     {
         // Deterministic PTY env setup: mount devtmpfs/devpts directly instead
         // of relying on busybox mount behavior in the handoff init.
