@@ -39,6 +39,50 @@ public struct NetworkTarget: Sendable, Codable, Equatable {
         self.method = method.uppercased()
         self.path = path.isEmpty ? "/" : path
     }
+
+    /// M70：解码也走规范化。合成的 `Decodable` 直接给属性赋值，从 JSON 来的 target 会带着大写的 host /
+    /// 小写的 method 进入匹配。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(scheme: try c.decode(String.self, forKey: .scheme),
+                  host: try c.decode(String.self, forKey: .host),
+                  port: try c.decodeIfPresent(UInt16.self, forKey: .port),
+                  method: try c.decode(String.self, forKey: .method),
+                  path: try c.decode(String.self, forKey: .path))
+    }
+}
+
+/// M70：grant 的 path 范围判定。
+///
+/// 此前是 `target.path.hasPrefix(pathPrefix)`——纯字符串前缀：
+/// - `/repos/acme` 的 grant 同样放行 `/repos/acme-evil/…`（不在段边界上）；
+/// - `/v1/public/../admin` 以 `/v1/public` 开头，而服务器会把它解析成 `/v1/admin`；
+///   `%2e%2e`、`%2f`、反斜杠、重复的斜杠同理——宿主看到的字符串与对端最终访问的路径不是一回事。
+/// 凭据是按这个判定注入的：判定放宽一分，凭据就多发给一类请求。
+public enum GrantPathPolicy {
+    /// 可以用来做范围判定的路径：去掉 query / fragment 之后的部分。
+    /// 含有任何「不同实现解析结果可能不同」的成分时返回 nil——按歧义处理，不猜。
+    public static func canonicalPath(_ raw: String) -> String? {
+        var path = raw
+        if let cut = path.firstIndex(where: { $0 == "?" || $0 == "#" }) { path = String(path[..<cut]) }
+        guard path.hasPrefix("/") else { return nil }
+        guard !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F || $0 == "\\" }) else { return nil }
+        let lower = path.lowercased()
+        for encoded in ["%2e", "%2f", "%5c", "%00", "%25"] where lower.contains(encoded) { return nil }
+        // 段：不允许空段（重复的斜杠）与点段。结尾的一个斜杠是允许的。
+        var segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        segments.removeFirst()                          // 开头的 "/" 之前的空串
+        if segments.last == "" { segments.removeLast() } // 结尾的斜杠
+        for segment in segments where segment.isEmpty || segment == "." || segment == ".." { return nil }
+        return path
+    }
+
+    /// `path` 是否落在 `prefix` 的范围内：完全相同，或者在**段边界**上以它开头。两者都必须已经是 canonical 的。
+    public static func isWithin(path: String, prefix: String) -> Bool {
+        if prefix == "/" { return true }
+        let base = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
+        return path == base || path.hasPrefix(base + "/")
+    }
 }
 
 /// CredentialGrant（架构 §5.3、威胁模型 §6）。
@@ -86,6 +130,10 @@ public struct CredentialGrant: Sendable, Codable, Equatable, Identifiable {
         }
         guard pathPrefix.hasPrefix("/") else {
             throw SandboxFailure(.grantInvalid, "pathPrefix 必须以 / 开头：\(pathPrefix)")
+        }
+        // M70：前缀本身也不能带歧义成分，也不能带 query / fragment（那样它永远匹配不上，等于一条写错的 grant）。
+        guard GrantPathPolicy.canonicalPath(pathPrefix) == pathPrefix else {
+            throw SandboxFailure(.grantInvalid, "pathPrefix 含有点段、重复斜杠、编码的分隔符或 query：\(pathPrefix)")
         }
         guard expiresAt > issuedAt else {
             throw SandboxFailure(.grantInvalid, "expiresAt 必须晚于 issuedAt")
@@ -135,10 +183,39 @@ public struct CredentialGrant: Sendable, Codable, Equatable, Identifiable {
         guard method == "*" || target.method == method else {
             return .deny(.grantTargetMismatch, "method 不匹配：\(target.method) != \(method)")
         }
-        guard target.path.hasPrefix(pathPrefix) else {
+        // M70：先把目标路径规范化（有歧义就拒绝），再在段边界上判定范围。
+        guard let path = GrantPathPolicy.canonicalPath(target.path) else {
+            return .deny(.grantTargetMismatch, "path 含有点段、重复斜杠或编码的分隔符，无法确定它实际指向哪里：\(target.path)")
+        }
+        guard GrantPathPolicy.isWithin(path: path, prefix: pathPrefix) else {
             return .deny(.grantTargetMismatch, "path 越界：\(target.path) 不在 \(pathPrefix) 内")
         }
         return .allow()
+    }
+
+    /// M70：解码也走上面那个校验并规范化的构造器。合成的 `Decodable` 直接给属性赋值——
+    /// 从 JSON 来的 grant 可以是 `pathPrefix: ""`（匹配一切路径）、过期时间早于签发时间、非法的 header 名……
+    ///「非法 grant 不存在」这条结构性保证只对代码里构造的 grant 成立。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        do {
+            try self.init(
+                id: try c.decode(GrantID.self, forKey: .id),
+                subject: try c.decode(Principal.self, forKey: .subject),
+                scheme: try c.decode(String.self, forKey: .scheme),
+                host: try c.decode(String.self, forKey: .host),
+                port: try c.decodeIfPresent(UInt16.self, forKey: .port),
+                method: try c.decode(String.self, forKey: .method),
+                pathPrefix: try c.decode(String.self, forKey: .pathPrefix),
+                injection: try c.decode(InjectionForm.self, forKey: .injection),
+                issuedAt: try c.decode(Date.self, forKey: .issuedAt),
+                expiresAt: try c.decode(Date.self, forKey: .expiresAt),
+                maxUses: try c.decodeIfPresent(Int.self, forKey: .maxUses),
+                rateLimitPerMinute: try c.decodeIfPresent(Int.self, forKey: .rateLimitPerMinute))
+        } catch let failure as SandboxFailure {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "非法的 grant：\(failure)"))
+        }
     }
 
     public static func defaultPort(for scheme: String) -> UInt16? {
