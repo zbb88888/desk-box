@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M63 重建候选 guest](design/m63-candidate-rebuilt-from-current-source.md)：候选按当前源码重建（未安装）；构建脚本的相对路径陷阱已修。
 - [M62 强制退出时的 Display 清理](design/m62-forced-quit-cleans-display-session.md)：第 3 级强制退出同样清掉 Display 会话的私盘，不留孤儿 VM。
 - [M61 退出兜底的验证](design/m61-quit-fallback-levels-verified.md)：sheet 不响应「收起」广播时 ⌘Q 仍然有效；此前第 2、3 级兜底从未被执行过。
 - [M60 两处补验证](design/m60-console-tail-on-real-guest-and-pty-order-test.md)：引导超时报错的 console 结尾有了真机用例；终端关闭 / 打开顺序有了单元测试。

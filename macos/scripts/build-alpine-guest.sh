@@ -16,6 +16,9 @@ DEBIAN_INITRD_URL="https://deb.debian.org/debian/dists/bookworm/main/installer-a
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/aarch64/alpine-minirootfs-${ALPINE_VERSION}-aarch64.tar.gz"
 
 mkdir -p "$OUT_DIR"
+# M63：转成绝对路径。下面用 `docker run -v "$OUT_DIR:/out"`——相对路径会被 Docker 当成**具名卷**的名字：
+# 容器里的 /out 是一个空卷，编译报 "/out/guest-bootstrap.c: No such file"，还在本机留下一个同名的卷。
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 cp "$(dirname "$0")/guest-bootstrap.c" "$OUT_DIR/guest-bootstrap.c"
 cp "$(dirname "$0")/hardening-probe.c" "$OUT_DIR/hardening-probe.c"
 cp "$(dirname "$0")/brokerreq.c" "$OUT_DIR/brokerreq.c"

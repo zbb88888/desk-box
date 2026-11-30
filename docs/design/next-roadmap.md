@@ -63,6 +63,7 @@
 | M60 ✅ | 补验证：引导超时报错的 console 结尾（slowboot 夹具，真机）；终端关闭 / 打开顺序的单元测试 | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m60-console-tail-on-real-guest-and-pty-order-test.md` |
 | M61 ✅ | 验证 AppQuit 的兜底：sheet 不响应收起广播时 ⌘Q 仍能退出（走到第 3 级；第 2 级对 SwiftUI sheet 不起作用） | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m61-quit-fallback-levels-verified.md` |
 | M62 ✅ | 强制退出（第 3 级）时 Display 会话的私盘与 VM 同样被清理 | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m62-forced-quit-cleans-display-session.md` |
+| M63 ✅ | 按当前源码重建候选 guest（未安装）；`build-alpine-guest.sh` 相对路径被 Docker 当成具名卷（已修） | INV-08 | S | 已完成（锁屏下，回归不完整）。见 `m63-candidate-rebuilt-from-current-source.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 
