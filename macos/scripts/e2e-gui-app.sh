@@ -253,6 +253,23 @@ wait_gui_exit "$GUI_PID" 15
 [ -s "$R5" ] || fail "G8 自检报告未生成：$(head -c 300 "$R5.stdout" 2>/dev/null)"
 [ "$(field "$R5" sheetAttachedBeforeQuit)" = True ] && pass "G8 对照：发 ⌘Q 时 Settings sheet 处于打开状态" || fail "G8 sheet 未打开（场景无效）"
 assert_quit "G8 sheet 打开时的 ⌘Q" "$R5"
+[ "$(cat "$R5.quitlevel" 2>/dev/null)" = 1 ] && pass "G8 正常情况只用到第 1 级（SwiftUI 自己收起 sheet）" || fail "G8 用到了第 $(cat "$R5.quitlevel" 2>/dev/null) 级兜底"
+
+# ================= G15（M61）：sheet 不响应「收起」广播时，退出的兜底 =================
+# 这个项目最初的 bug 是「有 sheet 时 ⌘Q 无效」。M31 的修法是退出前广播、让视图自己收起 sheet；
+# 以后新加的 sheet 如果忘了响应这条广播（M53 的确认对话框就忘过），退出不能因此再次失效。
+R12="$E2E_WORK/report-12.json"
+launch_gui "$R12" 4 NO sheet-stuck
+T_START=$(now_ms)
+wait_gui_exit "$GUI_PID" 30
+G15_MS=$(( $(now_ms) - T_START ))
+[ -s "$R12" ] || fail "G15 自检报告未生成：$(head -c 300 "$R12.stdout" 2>/dev/null)"
+[ "$(field "$R12" sheetAttachedBeforeQuit)" = True ] && pass "G15 对照：发 ⌘Q 时 Settings sheet 开着，而且它不响应收起广播" || fail "G15 sheet 未打开（场景无效）"
+HOW=$(cat "$R12.terminated" 2>/dev/null); LEVEL=$(cat "$R12.quitlevel" 2>/dev/null)
+[ "$GUI_RC" = 0 ] && { [ "$HOW" = terminate ] || [ "$HOW" = forced ]; } \
+  && pass "G15 App 仍然退出了（rc=0，退出方式=$HOW，用到第 $LEVEL 级兜底）" || fail "G15 App 没有退出：rc=$GUI_RC 退出方式=${HOW:-none} level=${LEVEL:-?} phase=$(field "$R12" phase)"
+[ "${LEVEL:-1}" -ge 2 ] && pass "G15 第 1 级确实没有起作用（走到了第 $LEVEL 级）" || fail "G15 场景无效：第 1 级就收起了 sheet（level=$LEVEL）"
+[ "$G15_MS" -lt 9000 ] && pass "G15 从启动到退出 ${G15_MS}ms（计划 4000ms 发 ⌘Q；兜底在 2 秒左右完成）" || fail "G15 退出被拖延到 ${G15_MS}ms"
 
 # ================= G9：sheet 打开时的 quit AppleEvent =================
 R6="$E2E_WORK/report-6.json"

@@ -24,6 +24,9 @@ enum AppQuit {
     /// 视图收到后应清掉自己所有 sheet 的呈现状态。
     static let dismissSheetsRequest = Notification.Name("deskbox.quit.dismiss-sheets")
 
+    /// M61：这次退出走到了第几级（1 = SwiftUI 自己收起；2 = AppKit 层强行收起；3 = 自行清理后退出进程）。
+    /// 只用于自检报告。
+    private(set) static var levelReached = 1
     private static var inProgress = false
     /// M56：退出已经开始。此后不再执行任何「待确认」的操作（见 SandboxViewModel.confirmPending）。
     static var isQuitting: Bool { inProgress }
@@ -60,7 +63,10 @@ enum AppQuit {
 
     private static func attempt(remaining: Int) {
         if anySheetAttached && remaining > 0 {
-            if remaining <= appKitFallbackAt { dismissAllSheets() }
+            if remaining <= appKitFallbackAt {
+                levelReached = max(levelReached, 2)
+                dismissAllSheets()
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval) {
                 MainActor.assumeIsolated { attempt(remaining: remaining - 1) }
             }
@@ -75,6 +81,7 @@ enum AppQuit {
     }
 
     private static func forceExit() {
+        levelReached = 3
         // 与 applicationShouldTerminate 相同的清理（display 会话私盘等监听 willTerminate）。
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
         GUISelfTest.shared?.noteTerminating(path: .forced)

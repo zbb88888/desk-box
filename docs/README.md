@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M61 退出兜底的验证](design/m61-quit-fallback-levels-verified.md)：sheet 不响应「收起」广播时 ⌘Q 仍然有效；此前第 2、3 级兜底从未被执行过。
 - [M60 两处补验证](design/m60-console-tail-on-real-guest-and-pty-order-test.md)：引导超时报错的 console 结尾有了真机用例；终端关闭 / 打开顺序有了单元测试。
 - [M59 全套件满载循环与 console 结尾](design/m59-soak-all-suites-and-console-tail.md)：引导 / 恢复超时报错里的 console 线索此前一直是开头而不是结尾；resume 偶发超时仍未查清。
 - [M58 soak 工具与三个偶发失败](design/m58-soak-tool-and-three-more-races.md)：`scripts/e2e-soak.sh` 在 CPU 满载下循环跑套件并保留失败现场；修复「已收到的应答被丢弃」等。

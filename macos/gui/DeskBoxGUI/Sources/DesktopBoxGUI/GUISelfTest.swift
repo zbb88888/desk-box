@@ -41,6 +41,9 @@ final class GUISelfTest: @unchecked Sendable {
     ///（Dock 的 Quit / 注销 / NSRunningApplication.terminate 走的那条路）。
     private var quitVia: String { ProcessInfo.processInfo.environment["DBX_GUI_SELFTEST_QUIT_VIA"] ?? "cmd-q" }
     private var scenario: String { ProcessInfo.processInfo.environment["DBX_GUI_SELFTEST_SCENARIO"] ?? "" }
+    /// M61：`sheet-stuck`——模拟一个「忘了响应收起广播」的 sheet（退出的第 1 级失效），
+    /// 用来验证 AppQuit 的第 2 / 3 级兜底。主界面收到收起广播时据此装作没听见。
+    var simulatesStuckSheet: Bool { scenario == "sheet-stuck" }
     private var displayFacts: [String: Any] = [:]
     private var lateFacts: [String: Any] = [:]
 
@@ -107,7 +110,7 @@ final class GUISelfTest: @unchecked Sendable {
             scheduleModalQuitCheck(started: Date(), minimum: seconds)
             return
         }
-        if scenario == "display" || scenario == "sheet" {
+        if scenario == "display" || scenario == "sheet" || scenario == "sheet-stuck" {
             // 等主窗口就绪后打开对应的 sheet；到点再发退出请求。
             let name = scenario == "display" ? Self.openDisplayRequest : Self.openSettingsRequest
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -140,7 +143,7 @@ final class GUISelfTest: @unchecked Sendable {
         quitFired = true
         var target: NSWindow? = nil
         if scenario == "display" { target = focusDisplayView() }
-        if scenario == "sheet" || scenario == "confirm" { target = NSApp.windows.first { $0.sheetParent != nil } }
+        if scenario == "sheet" || scenario == "sheet-stuck" || scenario == "confirm" { target = NSApp.windows.first { $0.sheetParent != nil } }
         let sheetOpen = AppQuit.anySheetAttached
         writeReport(extra: ["phase": "before-cmd-q", "sheetAttachedBeforeQuit": sheetOpen, "quitVia": quitVia,
                             "appModalBeforeQuit": NSApp.modalWindow != nil, "modalDiagnostics": modalDiagnostics, "modalKind": modalKind])
@@ -846,6 +849,9 @@ final class GUISelfTest: @unchecked Sendable {
     /// 内容是退出方式：`terminate`（正常）或 `forced`（AppQuit 的兜底）。
     func noteTerminating(path: AppQuit.Path) {
         FileManager.default.createFile(atPath: terminatedMarkerPath, contents: Data("\(path.rawValue)\n".utf8))
+        // M61：这次退出用到了第几级兜底。
+        let level = MainActor.assumeIsolated { AppQuit.levelReached }
+        FileManager.default.createFile(atPath: reportPath + ".quitlevel", contents: Data("\(level)\n".utf8))
         // M56：退出那一刻，这个进程提交过哪些请求。
         let kinds = MainActor.assumeIsolated { self.viewModel?.submittedKinds ?? [] }
         FileManager.default.createFile(atPath: reportPath + ".submitted", contents: Data((kinds.joined(separator: " ") + "\n").utf8))
