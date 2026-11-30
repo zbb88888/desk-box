@@ -73,10 +73,33 @@ final class BootDiagnosticsTests: XCTestCase {
         XCTAssertLessThanOrEqual(tail.count, 301)
     }
 
+    /// M59：真实的 serial console 用 CRLF。证据必须是出事的那一行，不是 console 的开头。
+    func testClassifyQuotesTheOffendingLineOnCRLFConsoles() {
+        let console = "[    0.000000] Booting Linux on physical CPU 0x0\r\n[    0.100000] Memory: 100K\r\n"
+            + "[    1.500000] Kernel panic - not syncing: VFS: Unable to mount root fs\r\n[    1.600000] CPU: 0 PID: 1\r\n"
+        let diagnosis = BootDiagnostics.classify(console: console)
+        XCTAssertNotNil(diagnosis)
+        XCTAssertTrue(diagnosis!.evidence.contains("Kernel panic") || diagnosis!.evidence.contains("Unable to mount root"), diagnosis!.evidence)
+        XCTAssertFalse(diagnosis!.evidence.contains("Booting Linux"), "证据里混进了 console 的开头：\(diagnosis!.evidence)")
+    }
+
     func testTailSummary() {
         XCTAssertEqual(BootDiagnostics.tailSummary(console: Data()), "<no console output>")
         XCTAssertEqual(BootDiagnostics.tailSummary(console: Data("\n\r\n \n".utf8)), "<no console output>")
         XCTAssertEqual(BootDiagnostics.tailSummary(console: Data("a\nb\nc\nd\n".utf8)), "b ⏎ c ⏎ d")
+        // M59：serial console 的行尾是 CRLF。Swift 把 "\r\n" 当成一个字符，此前整段被当成一行。
+        XCTAssertEqual(BootDiagnostics.tailSummary(console: Data("a\r\nb\r\nc\r\nd\r\n".utf8)), "b ⏎ c ⏎ d")
+        XCTAssertEqual(BootDiagnostics.tailSummary(console: Data("a\rb\r\nc\nd".utf8)), "b ⏎ c ⏎ d")
+        // 超长时保留结尾，不是开头。
+        let long = (1...40).map { "line-\($0) " + String(repeating: "x", count: 150) }.joined(separator: "\r\n")
+        let summary = BootDiagnostics.tailSummary(console: Data((long + "\r\nTHE-LAST-LINE").utf8))
+        XCTAssertTrue(summary.hasSuffix("THE-LAST-LINE"), summary)
+        XCTAssertTrue(summary.hasPrefix("…"), summary)
+        XCTAssertLessThanOrEqual(summary.count, 301)
+        XCTAssertFalse(summary.contains("line-1 "), "开头的行不该出现在 tail 里")
+        // 写进 daemon 日志的逐行结尾。
+        XCTAssertEqual(BootDiagnostics.tailLines(console: Data("a\r\n\u{1B}[31mb\r\n\r\nc".utf8), maxLines: 2), ["b", "c"])
+        XCTAssertEqual(BootDiagnostics.tailLines(console: Data()), [])
         // C1 控制字符（0x80–0x9F，含 8-bit CSI 0x9B）同样被剔除。
         XCTAssertEqual(BootDiagnostics.sanitize("a\u{9B}31mb\u{85}c", limit: 50), "a 31mb c")
     }

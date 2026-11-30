@@ -184,8 +184,11 @@ A6_MS=$(( $(now_ms) - t0 ))
 [ "$RC" != 0 ] && grep -q 'DBX-BOOT-TIMEOUT: bootstrap did not reach running within 6s' "$E2E_WORK/a6.out" && [ "$A6_MS" -lt 9000 ] \
   && pass "DBX_BOOT_TIMEOUT_SECONDS=6 生效（${A6_MS}ms，先于静默阈值）" || fail "rc=$RC ${A6_MS}ms $(cat "$E2E_WORK/a6.out")"
 grep -q 'console: <no console output>' "$E2E_WORK/a6.out" && pass "超时消息带 console 线索" || fail "超时消息无 console 线索"
+grep -q '(last status: [a-z]*/[A-Za-z]*)' "$E2E_WORK/a6.out" && grep -q 'boot-timeout sandbox=.* last-status=' "$E2E_WORK/daemon-timeout.log" \
+  && pass "M59 超时消息与 daemon 日志都记下了握手走到哪一步（$(sed -n 's/.*(last status: \([^)]*\)).*/\1/p' "$E2E_WORK/a6.out" | head -1)）" || fail "M59 超时消息没有 last status：$(cat "$E2E_WORK/a6.out" | cut -c1-200)"
 "$BIN" shutdown --daemon-sock "$S2" >/dev/null 2>&1
 e2e_wait_exit "$DAEMON_PID" 100 && pass "第二个 daemon 已退出" || fail "第二个 daemon 未退出"
+
 [ "$(residue)" = 0 ] && pass "全部结束 cow-root 零残留" || fail "残留 $(residue) 个文件"
 
 e2e_finish

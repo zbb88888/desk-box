@@ -59,6 +59,7 @@
 | M56 ◐ | 满载下循环 GUI 套件查偶发失败：resume 时两台 VM 共用磁盘 attachment（已修）、退出时不执行待确认操作（防御）、2 处测试竞争（已修）；关闭 daemon 后 ⌘Q 挂起 1 次未查清 | INV-08 | M | 部分完成。见 `m56-flake-hunt.md` |
 | M57 ✅ | suspend 之后释放 VM（guest 内存还给宿主）；查清 M56 的退出挂起 = LogStore 在后台线程发变更通知导致 SwiftUI 死锁 | INV-08 / INV-10 | S | 已完成。见 `m57-suspend-releases-vm-and-logstore-deadlock.md` |
 | M58 ✅ | `e2e-soak.sh`（满载循环 + 保留失败现场）；已收到的应答被当成控制面丢失而丢弃（确定性复现并修复）；连续确认时第二个确认框被取消；自检点击改经 runloop | INV-08 | M | 已完成。见 `m58-soak-tool-and-three-more-races.md` |
+| M59 ◐ | 其余 24 个套件满载循环（47/48）；报错里的「console 结尾」因 CRLF 切行错误一直是开头（已修）；resume 偶发超时重现 1 次，仍未查清（排查中屏幕锁定） | INV-08 | S | 部分完成。见 `m59-soak-all-suites-and-console-tail.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

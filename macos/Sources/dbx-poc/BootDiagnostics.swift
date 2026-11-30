@@ -118,7 +118,9 @@ enum BootDiagnostics {
 
     /// 在 console 文本里找引导失败的根因；没有已知特征返回 nil（继续等待）。
     static func classify(console: String) -> BootDiagnosis? {
-        let lines = console.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).map(String.init)
+        // M59：`isNewline`，不是逐个比较 "\n" / "\r"（CRLF 在 Swift 里是一个字符；见 tailSummary）。
+        // 此前 CRLF 的 console 整段算一行：能判定出原因，但给出的「证据」是 console 的开头 200 字，不是出事的那一行。
+        let lines = console.split(whereSeparator: \.isNewline).map(String.init)
         for (kind, needles) in rules {
             for line in lines {
                 let lower = line.lowercased()
@@ -159,11 +161,24 @@ enum BootDiagnostics {
     /// 超时等「没有已知特征」的场景：给出最后几行 console 作线索。
     static func tailSummary(console: Data, maxLines: Int = 3, limit: Int = 300) -> String {
         let text = String(decoding: console, as: UTF8.self)
-        let lines = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+        // M59：按 `isNewline` 切行。serial console 的行尾是 CRLF，而 Swift 把 "\r\n" 当成**一个**字符——
+        // 它既不等于 "\n" 也不等于 "\r"，此前整段 console 被当成一行，再从头截 300 字：
+        // 所谓「最后几行」实际上是 console 的开头，真正的结尾（出错时最有用的那几行）从来没有出现在报错里。
+        let lines = text.split(whereSeparator: \.isNewline)
             .map { sanitize(String($0), limit: limit) }
             .filter { !$0.isEmpty }
         guard !lines.isEmpty else { return "<no console output>" }
-        return sanitize(lines.suffix(maxLines).joined(separator: " ⏎ "), limit: limit)
+        // 超长时保留**结尾**（这是一个 tail）。
+        let joined = lines.suffix(maxLines).joined(separator: " ⏎ ")
+        return joined.count > limit ? "…" + String(joined.suffix(limit)) : joined
+    }
+
+    /// M59：引导 / 恢复超时时写进 daemon 日志的 console 结尾（逐行，已净化）。
+    static func tailLines(console: Data, maxLines: Int = 12, limit: Int = 200) -> [String] {
+        String(decoding: console, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .map { sanitize(String($0), limit: limit) }
+            .filter { !$0.isEmpty }
+            .suffix(maxLines).map { $0 }
     }
 
     /// 去掉 ANSI 转义序列与全部控制字符（含 ESC / BEL / NUL），折叠空白，限长。

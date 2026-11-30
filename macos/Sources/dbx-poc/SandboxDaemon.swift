@@ -654,8 +654,15 @@ final class SandboxDaemon: @unchecked Sendable {
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        let tail = BootDiagnostics.tailSummary(console: runtime.consoleTail(maxBytes: 4096))
-        throw CLIError.usage("DBX-BOOT-TIMEOUT: bootstrap did not reach running within \(Int(timeout))s | console: \(tail)")
+        let console = runtime.consoleTail(maxBytes: 4096)
+        let tail = BootDiagnostics.tailSummary(console: console)
+        // M59：超时那一刻握手走到了哪一步，连同 console 的结尾写进 daemon 日志——
+        // 「guest 没有重连」和「重连了但握手没完成」是两回事，此前事后无从分辨。
+        fputs("daemon boot-timeout sandbox=\(sandboxID.description) after=\(Int(timeout))s last-status=\(lastBootstrapPrinted)\n", stderr)
+        for line in BootDiagnostics.tailLines(console: console) {
+            fputs("daemon boot-timeout sandbox=\(sandboxID.description) console| \(line)\n", stderr)
+        }
+        throw CLIError.usage("DBX-BOOT-TIMEOUT: bootstrap did not reach running within \(Int(timeout))s (last status: \(lastBootstrapPrinted)) | console: \(tail)")
     }
 
     private func dispatchPs(_ request: DaemonRequest) throws -> DaemonResponse {
