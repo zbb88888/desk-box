@@ -836,9 +836,19 @@ final class SandboxDaemon: @unchecked Sendable {
                 }
                 throw error
             }
-            try self.waitForRunning(runtime: session.runtime, handle: session.handle,
-                                    sandboxID: session.handle.sandboxID,
-                                    isCancelled: { session.cancellation.isCancelled })
+            do {
+                try self.waitForRunning(runtime: session.runtime, handle: session.handle,
+                                        sandboxID: session.handle.sandboxID,
+                                        isCancelled: { session.cancellation.isCancelled })
+            } catch {
+                // M64：只处理「等到超时」。被取消（正在 rm）/ daemon 正在停机时沙箱另有去处，不在这里改它的状态。
+                guard let explained = ResumeDiagnostics.explainHandshakeTimeout(errorDescription: "\(error)") else { throw error }
+                let marked = (try? runBlocking {
+                    try await session.runtime.markResumeHandshakeFailed(session.handle, detail: ResumeDiagnostics.handshakeLostDetail)
+                }) ?? false
+                fputs("daemon: sandbox \(sandboxId) restored but the guest did not re-handshake; marked failed=\(marked)\n", stderr)
+                throw CLIError.usage(explained)
+            }
         }
         return DaemonResponse(ok: true, sandboxId: sandboxId, state: "running")
     }

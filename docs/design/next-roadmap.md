@@ -64,6 +64,7 @@
 | M61 ✅ | 验证 AppQuit 的兜底：sheet 不响应收起广播时 ⌘Q 仍能退出（走到第 3 级；第 2 级对 SwiftUI sheet 不起作用） | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m61-quit-fallback-levels-verified.md` |
 | M62 ✅ | 强制退出（第 3 级）时 Display 会话的私盘与 VM 同样被清理 | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m62-forced-quit-cleans-display-session.md` |
 | M63 ✅ | 按当前源码重建候选 guest（未安装）；`build-alpine-guest.sh` 相对路径被 Docker 当成具名卷（已修） | INV-08 | S | 已完成（锁屏下，回归不完整）。见 `m63-candidate-rebuilt-from-current-source.md` |
+| M64 ◐ | resume 之后 guest 不重新握手：沙箱标为 failed 并带原因（此前永远停在 resuming），`DBX-RESUME-NO-HANDSHAKE`，GUI 说明与 Restart | INV-08 / INV-10 | S | 代码与单元测试完成；**真机路径未验证（锁屏）**。见 `m64-resume-without-handshake-marks-failed.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

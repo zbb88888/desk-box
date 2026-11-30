@@ -21,6 +21,8 @@ final class DaemonErrorPresenterTests: XCTestCase {
              "DBX-EXEC-CANCEL-UNSUPPORTED", .warning, "无法取消：guest 资产较旧，不支持取消在途命令"),
             ("request rejected (kind=exec): DBX-GUEST-CONTROL-LOST: 等待 exec 的应答时，guest 关闭了控制连接（guest control socket closed）…",
              "DBX-GUEST-CONTROL-LOST", .error, "沙箱失去响应：guest 内的控制进程已退出"),
+            ("request rejected (kind=resume): DBX-RESUME-NO-HANDSHAKE: VM 状态已恢复，但 guest 没有在期限内重新握手… | underlying: DBX-BOOT-TIMEOUT: …",
+             "DBX-RESUME-NO-HANDSHAKE", .error, "恢复失败：VM 已恢复，但沙箱没有重新连上"),
             ("request rejected (kind=execCancel): DBX-EXEC-NOT-RUNNING: 这台沙箱当前没有在途的 exec",
              "DBX-EXEC-NOT-RUNNING", .info, "没有正在运行的命令"),
             ("request rejected (kind=wsSync): DBX-WS-RESYNC-UNSAFE: 这台沙箱已经运行过 workload…",

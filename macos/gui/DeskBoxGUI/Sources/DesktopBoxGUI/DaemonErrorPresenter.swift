@@ -32,6 +32,9 @@ enum DaemonErrorPresenter {
 
     /// 顺序即优先级：更具体的在前。
     private static let rules: [Rule] = [
+        // M64：排在 DBX-BOOT-* 之前——它的消息里带着底层的 DBX-BOOT-TIMEOUT 作为线索。
+        Rule(needle: "DBX-RESUME-NO-HANDSHAKE", severity: .error, title: "恢复失败：VM 已恢复，但沙箱没有重新连上",
+             hint: "沙箱已标为 failed；Restart 重建（数据不保留）或移除"),
         Rule(needle: "DBX-BOOT-FAILED(no-console-output)", severity: .error, title: "沙箱引导失败：guest 没有任何输出",
              hint: "多为内存不足或 kernel/initrd 损坏；详情里有估算的内存下限"),
         Rule(needle: "DBX-BOOT-FAILED(out-of-memory)", severity: .error, title: "沙箱引导失败：guest 内存不足", hint: "调大内存后重试"),

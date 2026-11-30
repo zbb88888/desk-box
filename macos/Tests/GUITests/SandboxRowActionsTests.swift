@@ -56,6 +56,11 @@ final class SandboxRowActionsTests: XCTestCase {
         XCTAssertTrue(lost!.contains("控制进程已退出"), lost!)
         XCTAssertTrue(lost!.contains("Restart"), lost!)
         XCTAssertTrue(lost!.contains("数据不保留"), "Restart 会丢数据，必须说清楚：\(lost!)")
+        // M64：resume 之后没有重新握手——说的是「恢复之后没连上」，不是「控制进程退出」。
+        let noHandshake = SandboxRowActions.stateNote(state: "failed", detail: "DBX-GUEST-CONTROL-LOST: guest did not re-handshake after resume")
+        XCTAssertTrue(noHandshake?.contains("恢复之后") ?? false, noHandshake ?? "nil")
+        XCTAssertTrue(noHandshake?.contains("不能再次 Resume") ?? false, noHandshake ?? "nil")
+        XCTAssertEqual(SandboxRowActions.available(forState: "failed"), [.console, .restart, .rm])
         let generic = SandboxRowActions.stateNote(state: "failed", detail: nil)
         XCTAssertNotNil(generic)
         XCTAssertFalse(generic!.contains("控制进程"), generic!)

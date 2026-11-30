@@ -692,6 +692,24 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         }
     }
 
+    /// M64：VM 状态已经恢复，但 guest 没有在期限内重新握手。
+    ///
+    /// 此前这种情况下沙箱永远停在 `resuming`：快照在恢复成功时已经删除（不能再 resume），
+    /// VM 在跑但没有控制连接（什么都做不了），界面上只剩一个含义不明的状态。
+    /// 现在标为 failed 并带上原因——与「guest 的控制进程退出」同样的处理：可以 Restart 或 Rm。
+    /// - Returns: 是否做了标记（已经不在 resuming 时不动它：可能刚好握手成功，或已被移除）。
+    @discardableResult
+    public func markResumeHandshakeFailed(_ handle: SandboxHandle, detail: String) async throws -> Bool {
+        try await onQueue {
+            let record = try self.require(handle)
+            guard record.lifecycle.state == .resuming else { return false }
+            record.lifecycle.forceFail(reason: .bootstrapProofMismatch)
+            record.controlLost = detail
+            self.recordAudit(record, action: .channelEvent, decision: .error(.bootstrapProofMismatch, detail))
+            return true
+        }
+    }
+
     /// 同步读取生命周期状态（供 daemon `ps` 使用；不经 async 队列）。
     public func cachedLifecycleState(of handle: SandboxHandle) -> String? {
         queue.sync {

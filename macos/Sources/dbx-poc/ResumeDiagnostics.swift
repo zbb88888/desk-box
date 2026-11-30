@@ -22,6 +22,19 @@ enum ResumeDiagnostics {
     static let lockedCode = "DBX-RESUME-HOST-LOCKED"
     static let restoreFailedCode = "DBX-RESUME-VZ-RESTORE-FAILED"
 
+    /// M64：VM 状态恢复成功，但 guest 没有在期限内重新握手。
+    static let noHandshakeCode = "DBX-RESUME-NO-HANDSHAKE"
+    /// 写进沙箱状态说明（`ps` 第 6 列）的原因。
+    static let handshakeLostDetail = "guest did not re-handshake after resume"
+
+    /// - Returns: 等待握手超时的改写消息；不是超时（被取消、daemon 停机、VM 自己停了……）返回 nil。
+    static func explainHandshakeTimeout(errorDescription: String) -> String? {
+        guard errorDescription.contains("DBX-BOOT-TIMEOUT") else { return nil }
+        let underlying = BootDiagnostics.sanitize(errorDescription, limit: 420)
+        return "\(noHandshakeCode): VM 状态已恢复，但 guest 没有在期限内重新握手，这台沙箱不会再响应。"
+            + "它已被标为 failed；快照在恢复时已经用掉，不能再次 resume。用 restart 重建（数据不保留）或 rm 移除 | underlying: \(underlying)"
+    }
+
     /// VZ 的 restore 错误（VZError.Code.restore == 12）。
     static func isVZRestoreError(_ description: String) -> Bool {
         description.contains("VZErrorDomain") && description.contains("Code=12")

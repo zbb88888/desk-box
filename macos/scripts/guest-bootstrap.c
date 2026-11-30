@@ -58,6 +58,7 @@
  *（M42 修掉了），而宿主对它的处理（M43 / M45）需要一个常驻的回归测试。
  *   /workspace/.dbx-test-die-idle  存在 → 主循环下一轮退出（没有请求在途时死亡）
  *   /workspace/.dbx-test-die-exec  存在 → exec 的等待循环里退出（请求在途时死亡）
+ *   /workspace/.dbx-test-no-reconnect 存在 → 控制通道断开后不再重连（M64：resume 之后 guest 不重新握手）
  * 夹具经 stats 上报 "testFaults":true，测试据此确认自己跑在夹具上，也据此确认正式资产**没有**这个开关。 */
 #ifdef DBX_TEST_FAULTS
 static void dbx_test_fault(const char *trigger) {
@@ -67,9 +68,18 @@ static void dbx_test_fault(const char *trigger) {
     (void)write(STDOUT_FILENO, msg, strlen(msg));
     _exit(137);
 }
+/* M64：控制通道断开之后调用。触发文件存在就永远不重连（进程活着，只是不再握手）。 */
+static void dbx_test_fault_no_reconnect(void) {
+    if (access("/workspace/.dbx-test-no-reconnect", F_OK) != 0) return;
+    const char *msg = "Desk Box bootstrap: TEST FAULT — not reconnecting\n";
+    (void)write(STDOUT_FILENO, msg, strlen(msg));
+    fsync(STDOUT_FILENO);
+    for (;;) pause();
+}
 #define DBX_TEST_FAULTS_JSON ",\"testFaults\":true"
 #else
 #define dbx_test_fault(trigger) ((void)0)
+#define dbx_test_fault_no_reconnect() ((void)0)
 #define DBX_TEST_FAULTS_JSON ""
 #endif
 
@@ -2062,6 +2072,7 @@ reconnect:
         write(STDOUT_FILENO, lost, strlen(lost));
         fsync(STDOUT_FILENO);
     }
+    dbx_test_fault_no_reconnect();
     sleep(1);
     goto reconnect;
 }

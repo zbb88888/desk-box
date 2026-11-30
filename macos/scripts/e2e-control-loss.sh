@@ -163,5 +163,50 @@ x 8 'echo should-not-run'
 [ "$RC" != 0 ] && grep -q 'DBX-GUEST-CONTROL-LOST' "$E" && pass "L8 下一条请求仍然以 DBX-GUEST-CONTROL-LOST 失败（没有因此漏报）" || fail "L8 下一条 rc=$RC err=[$(head -c 200 "$E")]"
 "$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
 "$BIN" shutdown --daemon-sock "$SOCK" >/dev/null 2>&1
+
+# ---------- L9（M64）：resume 之后 guest 不重新握手 ----------
+# VM 状态恢复成功、VM 在跑，但 guest 一直不重连（夹具：/workspace/.dbx-test-no-reconnect）。
+# 此前沙箱永远停在 resuming：快照已用掉、没有控制连接、界面上只剩一个含义不明的状态。
+# 握手等待压到 12 秒（缺省 90；首次引导本身要 5 秒左右，不能压得更低）。
+SOCK="$E2E_WORK/d3.sock"
+DBX_BOOT_TIMEOUT_SECONDS=12 e2e_start_daemon "$SOCK" "$E2E_WORK/daemon3.log" || die "第三个 daemon 未就绪"
+run_sandbox "$FAULT_MANIFEST"
+x 8 'touch /workspace/.dbx-test-no-reconnect; echo armed'
+[ "$RC" = 0 ] && [ "$(cat "$O")" = armed ] && pass "L9 对照：故障已布置（guest 在控制通道断开后不再重连）" || fail "L9 arm rc=$RC err=[$(cat "$E")]"
+if "$BIN" suspend --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-suspend.out" 2>&1; then
+  pass "L9 suspend 成功"
+  t0=$(now_ms)
+  "$BIN" resume --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-resume.out" 2>&1 && RRC=0 || RRC=$?
+  L9_MS=$(( $(now_ms) - t0 ))
+  if grep -q 'DBX-RESUME-HOST-LOCKED' "$E2E_WORK/l9-resume.out"; then
+    [ "$(state_of "$ID")" = suspended ] && pass "L9 宿主锁屏：resume 被系统拒绝，沙箱仍为 suspended" || fail "L9 锁屏下状态 $(state_of "$ID")"
+    skip_locked "L9 resume 之后 guest 不重新握手 → 报 DBX-RESUME-NO-HANDSHAKE"
+    skip_locked "L9 沙箱被标为 failed 并带原因（不再停在 resuming）"
+    skip_locked "L9 之后的请求立刻以 DBX-GUEST-CONTROL-LOST 失败"
+    skip_locked "L9 restart 能重建出一台可用的沙箱"
+  else
+    [ "$RRC" != 0 ] && grep -q 'DBX-RESUME-NO-HANDSHAKE' "$E2E_WORK/l9-resume.out" && [ "$L9_MS" -lt 20000 ] \
+      && pass "L9 resume 在 ${L9_MS}ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手）" || fail "L9 resume rc=$RRC ${L9_MS}ms：$(head -c 300 "$E2E_WORK/l9-resume.out")"
+    grep -q 'last status: resuming/notConnected' "$E2E_WORK/l9-resume.out" && pass "L9 报错保留了握手停在哪一步（resuming/notConnected）" || fail "L9 没有握手状态：$(head -c 300 "$E2E_WORK/l9-resume.out")"
+    grep -q 'console| .*TEST FAULT — not reconnecting' "$E2E_WORK/daemon3.log" && pass "L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连" || fail "L9 daemon 日志没有 console 结尾：$(grep -c 'console| ' "$E2E_WORK/daemon3.log") 行"
+    [ "$(state_of "$ID")" = failed ] && pass "L9 沙箱被标为 failed（不再停在 resuming）" || fail "L9 沙箱状态 $(state_of "$ID")"
+    detail_of "$ID" | grep -q 'did not re-handshake after resume' && pass "L9 ps 带上了原因（$(detail_of "$ID" | cut -c1-70)）" || fail "L9 ps 没有原因：[$(detail_of "$ID")]"
+    x 8 'echo should-not-run'
+    [ "$RC" != 0 ] && [ "$MS" -lt 1500 ] && grep -q 'DBX-GUEST-CONTROL-LOST' "$E" && pass "L9 之后的请求 ${MS}ms 内以 DBX-GUEST-CONTROL-LOST 失败" || fail "L9 exec rc=$RC ${MS}ms err=[$(head -c 200 "$E")]"
+    "$BIN" resume --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-resume2.out" 2>&1 && fail "L9 failed 的沙箱竟然又 resume 成功了" || pass "L9 再次 resume 被拒绝（$(head -c 80 "$E2E_WORK/l9-resume2.out" | tr '\n' ' ')…）"
+    NEW=$("$BIN" restart --daemon-sock "$SOCK" "$ID" 2>"$E2E_WORK/l9-restart.err" | sid_of)
+    if [ -n "$NEW" ] && [ "$NEW" != "$ID" ]; then
+      ID="$NEW"; x 8 'echo rebuilt-ok'
+      [ "$RC" = 0 ] && [ "$(cat "$O")" = rebuilt-ok ] && pass "L9 restart 重建出一台可用的新沙箱" || fail "L9 重建后的 exec rc=$RC err=[$(cat "$E")]"
+    else
+      fail "L9 restart 失败：$(head -c 200 "$E2E_WORK/l9-restart.err")"
+    fi
+  fi
+else
+  fail "L9 suspend 失败：$(head -c 300 "$E2E_WORK/l9-suspend.out")"
+fi
+"$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
+[ "$("$BIN" ps --daemon-sock "$SOCK" 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "L9 没有遗留沙箱" || fail "L9 遗留：$("$BIN" ps --daemon-sock "$SOCK" 2>&1 | head -3)"
+"$BIN" shutdown --daemon-sock "$SOCK" >/dev/null 2>&1
 SOCK="$MAIN_SOCK"
 e2e_finish

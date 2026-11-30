@@ -61,6 +61,10 @@ enum SandboxRowActions {
     /// M45：状态旁边显示的一行说明；没有需要说明的事情时为 nil。
     static func stateNote(state: String, detail: String?) -> String? {
         guard state == "failed" else { return nil }
+        // M64：resume 之后 guest 没有重新握手（daemon 把它标为 failed）。
+        if let detail, detail.contains("did not re-handshake after resume") {
+            return "恢复之后 guest 没有重新连上，沙箱不会再响应（快照已用掉，不能再次 Resume）。Restart 会用同样的参数重建（数据不保留）。"
+        }
         if let detail, detail.contains("DBX-GUEST-CONTROL-LOST") {
             return "guest 内的控制进程已退出，沙箱不会再响应。Restart 会用同样的参数重建（数据不保留）。"
         }
