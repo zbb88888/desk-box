@@ -257,6 +257,36 @@ sleep 0.5
 [ -z "$(pgrep -f 'e2e-soak.sh' 2>/dev/null)" ] && pass "soak：空转进程已回收" || fail "soak：仍有进程 $(pgrep -fl 'e2e-soak.sh' | head -2)"
 "$ROOT/scripts/e2e-soak.sh" >/dev/null 2>&1; [ $? = 2 ] && pass "soak：缺参数时退出码 2" || fail "soak 用法错误的退出码不对"
 
+# C13（M65）：验证欠账——没有被验证的断言上一次被验证是哪个 commit。用一个临时 git 仓库 + 合成证据。
+DEBT="$SCRATCH/debt"; mkdir -p "$DEBT/repo/macos/scripts" "$DEBT/ev"
+(
+  cd "$DEBT/repo" && git init -q . && git config user.email t@example.invalid && git config user.name t
+  printf 'skip_locked "A 老断言"\n' > macos/scripts/e2e-demo.sh && git add -A && git commit -q -m one
+  printf 'skip_locked "A 老断言"\nskip_locked "B 新断言"\n' > macos/scripts/e2e-demo.sh && git add -A && git commit -q -m two
+) >/dev/null 2>&1
+C1=$(git -C "$DEBT/repo" rev-parse --short HEAD~1); C2=$(git -C "$DEBT/repo" rev-parse --short HEAD)
+mkdebt() { # <文件> <时间> <commit> <lockSkipped JSON 数组>
+  python3 - "$@" <<'PY'
+import json, sys
+path, when, commit, skipped = sys.argv[1:5]
+json.dump({"schema": "deskbox-e2e-evidence/v1", "generatedAtUtc": when, "commit": commit, "host": {}, "hygiene": {},
+           "suites": [{"name": "demo", "script": "e2e-demo.sh", "invariants": ["INV-08"], "exitCode": 0, "pass": 5, "fail": 0,
+                       "skip": 0, "seconds": 1, "lockSkipped": json.loads(skipped), "envSkipped": [], "notApplicable": []}]},
+          open(path, "w"), ensure_ascii=False)
+PY
+}
+mkdebt "$DEBT/ev/e2e-1.json" 2026-01-01T00:00:00Z "$C1" '[]'                       # 完整通过；那时只有 A
+mkdebt "$DEBT/ev/e2e-2.json" 2026-01-02T00:00:00Z "$C2" '["A 老断言","B 新断言"]'  # 锁屏
+mkdebt "$DEBT/ev/e2e-3.json" 2026-01-03T00:00:00Z "$C2" '["A 老断言","B 新断言"]'  # 锁屏
+python3 "$EVPY" debt "$DEBT/ev" "$DEBT/repo" > "$DEBT/out.txt" 2>&1
+grep -q "2 条断言没有被验证，其中 1 条没有任何一次被验证的记录" "$DEBT/out.txt" && pass "欠账：统计出未验证的断言数与从未验证的条数" || fail "欠账统计不对：$(head -2 "$DEBT/out.txt")"
+grep "A 老断言" "$DEBT/out.txt" | grep -q "commit $C1" && pass "欠账：老断言上一次被验证在它存在且套件完整通过的那个 commit" || fail "欠账：老断言 → $(grep 'A 老断言' "$DEBT/out.txt")"
+grep "B 新断言" "$DEBT/out.txt" | grep -q "从未" && pass "欠账：后来才加的断言不因为「早先套件完整通过」而算作验证过" || fail "欠账：新断言 → $(grep 'B 新断言' "$DEBT/out.txt")"
+grep -q "已连续 2 份证据不完整；上一份完整通过的证据：commit $C1" "$DEBT/out.txt" && pass "欠账：报告连续不完整的份数与上一份完整证据" || fail "欠账：连续不完整 → $(sed -n 2p "$DEBT/out.txt")"
+python3 "$EVPY" debt --markdown "$DEBT/ev" "$DEBT/repo" | grep -q '^| B 新断言 | demo | \*\*从未\*\* |' && pass "欠账：--markdown 输出表格" || fail "欠账：markdown 输出异常"
+mkdebt "$DEBT/ev/e2e-4.json" 2026-01-04T00:00:00Z "$C2" '[]'
+python3 "$EVPY" debt "$DEBT/ev" "$DEBT/repo" | grep -q "0 条断言没有被验证" && pass "欠账：最新一份完整通过时没有欠账" || fail "欠账：完整通过后仍有欠账"
+
 LEFT=$(ls -d /tmp/dbx-st-* 2>/dev/null | tr '\n' ' ')
 [ -z "$LEFT" ] && pass "无 /tmp/dbx-st-* 残留" || { fail "残留：$LEFT"; rm -rf /tmp/dbx-st-*; }
 

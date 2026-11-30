@@ -202,6 +202,11 @@ if [ -n "${E2E_EVIDENCE_DIR:-}" ]; then
   if python3 "$ROOT/scripts/e2e-evidence.py" build "$AUDIT" "$EVIDENCE"; then
     printf '\n[all] 证据：%s\n' "$EVIDENCE"
     python3 "$ROOT/scripts/e2e-evidence.py" summarize "$EVIDENCE" | sed 's/^/[all]   /'
+    # M65：这一次不完整时，说清楚欠了多少——每条没有被验证的断言上一次被验证是哪个 commit。
+    if [ "$LOCK_SKIPS" -gt 0 ] || [ "$ENV_SKIPS" -gt 0 ]; then
+      echo "[all] 验证欠账（相对于 $(dirname "$EVIDENCE") 里的历次证据）："
+      python3 "$ROOT/scripts/e2e-evidence.py" debt "$(dirname "$EVIDENCE")" | sed 's/^/[all]   /'
+    fi
   else
     printf '[all] WARN: 证据文件生成失败\n' >&2
   fi

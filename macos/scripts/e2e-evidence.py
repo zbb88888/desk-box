@@ -5,6 +5,8 @@
   e2e-evidence.py summarize <evidence.json>        按安全不变量汇总（人读）
   e2e-evidence.py summarize --markdown <evidence.json>
   e2e-evidence.py check <evidence.json>            退出码：0 = 可作为发布证据；3 = 无失败但不完整；1 = 有失败 / 无效
+  e2e-evidence.py debt [--markdown] <evidence-dir> [<repo-root>]
+                                                   M65：最新证据里没有被验证的断言，上一次被验证是哪个 commit
 
 证据文件记录的是「这一次、在这台机器、这个 commit 上跑出来的结果」。它不替代
 docs/security/security-verification-matrix.md 里「已验证」所要求的其它条件（独立评估、双平台等），
@@ -214,7 +216,130 @@ def summarize(evidence, markdown=False):
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- debt
+
+def _script_text_at(repo, commit, script, cache):
+    """某个 commit 上套件脚本的全文；取不到（commit 不存在 / 脚本那时还没有）返回 None。"""
+    import subprocess
+    key = (commit, script)
+    if key not in cache:
+        try:
+            out = subprocess.run(["git", "-C", repo, "show", "%s:macos/scripts/%s" % (commit, script)],
+                                 capture_output=True, timeout=20)
+            cache[key] = out.stdout.decode("utf-8", "replace") if out.returncode == 0 else None
+        except Exception:
+            cache[key] = None
+    return cache[key]
+
+
+def _source_commits_since(repo, commit, cache):
+    """从那个 commit 到 HEAD，改动过产品代码（Sources / GUI / guest 源码）的提交数；取不到返回 None。"""
+    import subprocess
+    key = ("since", commit)
+    if key not in cache:
+        try:
+            out = subprocess.run(["git", "-C", repo, "rev-list", "--count", "%s..HEAD" % commit, "--",
+                                  "macos/Sources", "macos/gui", "macos/scripts/guest-bootstrap.c"],
+                                 capture_output=True, timeout=20)
+            cache[key] = int(out.stdout.decode().strip()) if out.returncode == 0 else None
+        except Exception:
+            cache[key] = None
+    return cache[key]
+
+
+def debt(evidence_dir, repo):
+    """M65：最新一份证据里**没有被验证**的每一条断言，上一次被验证是什么时候。
+
+    「被验证」的判据（保守）：某一份更早的证据里，这个套件没有失败、没有任何跳过，**并且**那个 commit 上的
+    套件脚本里已经有这条断言的文字。后一条是必须的：断言是后来才加的话，早先「套件完整通过」并不说明它被验证过。
+    脚本里的断言文字带变量展开时字面匹配不上，会被算作「没有证据」——宁可多报欠账。
+    """
+    import glob
+    import os
+    evidences = []
+    for path in glob.glob(os.path.join(evidence_dir, "e2e-*.json")):
+        try:
+            with open(path, encoding="utf-8") as f:
+                item = json.load(f)
+            if item.get("schema") == SCHEMA and not item.get("partial"):
+                item["_file"] = os.path.basename(path)
+                evidences.append(item)
+        except (OSError, ValueError):
+            continue
+    evidences.sort(key=lambda e: e.get("generatedAtUtc", ""))
+    if not evidences:
+        return {"latest": None, "rows": [], "incompleteStreak": 0, "lastComplete": None}
+    latest, earlier = evidences[-1], evidences[:-1]
+    streak = 0
+    for item in reversed(evidences):
+        if verdict(item) == "complete":
+            break
+        streak += 1
+    last_complete = next((e for e in reversed(evidences) if verdict(e) == "complete"), None)
+    cache, rows = {}, []
+    for suite in latest["suites"]:
+        for text in list(suite.get("lockSkipped", [])) + list(env_skipped(suite)):
+            verified, skipped_runs = None, 1
+            for item in reversed(earlier):
+                old = next((s for s in item["suites"] if s["name"] == suite["name"]), None)
+                if old is None:
+                    continue
+                if suite_status(old) == "pass":
+                    script = _script_text_at(repo, item["commit"], old.get("script", suite["script"]), cache)
+                    if script is not None and text in script:
+                        verified = item
+                        break
+                else:
+                    skipped_runs += 1
+            rows.append({"suite": suite["name"], "assertion": text,
+                         "sourceCommitsSince": _source_commits_since(repo, verified["commit"], cache) if verified else None,
+                         "lastVerifiedCommit": verified["commit"] if verified else None,
+                         "lastVerifiedAtUtc": verified["generatedAtUtc"] if verified else None,
+                         "unverifiedRuns": skipped_runs})
+    return {"latest": {"commit": latest["commit"], "generatedAtUtc": latest["generatedAtUtc"], "file": latest["_file"]},
+            "rows": rows, "incompleteStreak": streak,
+            "lastComplete": {"commit": last_complete["commit"], "generatedAtUtc": last_complete["generatedAtUtc"]} if last_complete else None}
+
+
+def render_debt(result, markdown=False):
+    if result["latest"] is None:
+        return "没有证据文件。"
+    rows = result["rows"]
+    never = [r for r in rows if r["lastVerifiedCommit"] is None]
+    lines = []
+    head = "最新证据 %s（commit %s）：%d 条断言没有被验证" % (
+        result["latest"]["generatedAtUtc"], result["latest"]["commit"], len(rows))
+    if rows:
+        head += "，其中 %d 条**没有任何一次被验证的记录**" % len(never) if markdown else "，其中 %d 条没有任何一次被验证的记录" % len(never)
+    lines.append(head + "。")
+    if result["incompleteStreak"] > 0:
+        last = result["lastComplete"]
+        lines.append("已连续 %d 份证据不完整；上一份完整通过的证据：%s。" % (
+            result["incompleteStreak"], "commit %s（%s）" % (last["commit"], last["generatedAtUtc"]) if last else "没有"))
+    if not rows:
+        return "\n".join(lines)
+    lines.append("")
+    if markdown:
+        lines.append("| 没有被验证的断言 | 套件 | 上一次被验证 | 此后改动产品代码的提交 | 连续未验证的运行 |")
+        lines.append("| --- | --- | --- | --- | --- |")
+    for r in sorted(rows, key=lambda r: (r["lastVerifiedCommit"] is not None, r["lastVerifiedAtUtc"] or "", r["suite"])):
+        when = "commit %s（%s）" % (r["lastVerifiedCommit"], r["lastVerifiedAtUtc"][:10]) if r["lastVerifiedCommit"] else ("**从未**" if markdown else "从未")
+        if markdown:
+            since = "—" if r["sourceCommitsSince"] is None else str(r["sourceCommitsSince"])
+            lines.append("| %s | %s | %s | %s | %d |" % (r["assertion"].replace("|", "\\|"), r["suite"], when, since, r["unverifiedRuns"]))
+        else:
+            since = "" if r["sourceCommitsSince"] is None else "（此后 %d 个改动产品代码的提交）" % r["sourceCommitsSince"]
+            lines.append("  %-18s %-28s %s%s" % (r["suite"], when, r["assertion"], since))
+    return "\n".join(lines)
+
+
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "debt":
+        args = [a for a in argv[2:] if a != "--markdown"]
+        import os
+        repo = args[1] if len(args) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        print(render_debt(debt(args[0], repo), markdown="--markdown" in argv))
+        return 0
     if len(argv) >= 4 and argv[1] == "build":
         build(argv[2], argv[3])
         return 0
