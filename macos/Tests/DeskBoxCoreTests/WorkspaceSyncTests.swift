@@ -222,7 +222,9 @@ final class WorkspaceSnapshotRaceTests: XCTestCase {
                 built += 1
                 for f in snapshot.files {
                     XCTAssertNotEqual(f.contents, secret, "快照里出现了 workspace 之外的内容：\(f.relativePath)")
-                    XCTAssertEqual(f.contents, benign, f.relativePath)
+                    // M56：翻转线程的写入不是原子的（先建空文件再写内容）——读到写了一半的 benign 是合法的。
+                    // 此前要求完全相等，机器忙时偶发失败（读到 0 字节）。要守住的是「不出现 workspace 之外的内容」。
+                    XCTAssertTrue(benign.starts(with: f.contents), "\(f.relativePath): \(f.contents.count) bytes")
                 }
             } catch {
                 rejected += 1

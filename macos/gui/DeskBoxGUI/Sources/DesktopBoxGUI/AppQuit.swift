@@ -25,6 +25,8 @@ enum AppQuit {
     static let dismissSheetsRequest = Notification.Name("deskbox.quit.dismiss-sheets")
 
     private static var inProgress = false
+    /// M56：退出已经开始。此后不再执行任何「待确认」的操作（见 SandboxViewModel.confirmPending）。
+    static var isQuitting: Bool { inProgress }
     private static let pollInterval = 0.05
     private static let totalPolls = 40          // 40 × 50ms = 最多等 2s
     private static let appKitFallbackAt = 20    // 剩余 20 次（已等 1s）时启用第 2 级
@@ -51,7 +53,8 @@ enum AppQuit {
                 chain.append((current, sheet))
                 current = sheet
             }
-            for link in chain.reversed() { link.parent.endSheet(link.sheet) }
+            // M56：明确以「取消」结束——不带返回码时，对话框类的 sheet 由系统自己决定算哪个按钮。
+            for link in chain.reversed() { link.parent.endSheet(link.sheet, returnCode: .cancel) }
         }
     }
 

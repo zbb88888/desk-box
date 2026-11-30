@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M56 偶发失败排查](design/m56-flake-hunt.md)：CPU 满载下循环 GUI 套件；修掉 resume 偶发被拒与两处测试竞争，退出时不再可能执行待确认的操作；还有一个未查清的退出挂起。
 - [M55 确认对话框的端到端验证](design/m55-confirmations-end-to-end.md)：Restart / Shutdown Daemon 的确认走真机流程；回车不执行不可撤销的操作，Esc 取消。
 - [M54 真实的对话框按钮与 ⌘Q](design/m54-real-dialog-buttons-and-quit.md)：自检点对话框里真实的按钮（不需要辅助功能授权）；确认对话框开着时 ⌘Q 能退出且不执行待确认的操作。
 - [M53 不可撤销的操作先确认](design/m53-confirm-destructive-actions.md)：GUI 的 Rm / Restart / Stop / Shutdown Daemon 此前一点即执行。

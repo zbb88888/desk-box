@@ -105,13 +105,23 @@ e2e_init() {
 # e2e_sign_if_needed：二进制没有 virtualization entitlement（刚被重新链接过）且本机有签名身份时补签。
 # 不需要 VM 的套件（没有 guest 资产也要能跑）在自己 swift build 之后调用——
 # 否则它们会把签名弄丢，随后带 E2E_SKIP_BUILD=1 运行的 VM 套件全部因缺 entitlement 失败。
+# e2e_codesign <二进制>：带 virtualization entitlement 重签。
+# M56：`--timestamp` 要联网访问 Apple 的时间戳服务，偶尔失败（全量回归里出现过一次 "codesign failed"）。
+# 测试用的签名不需要可信时间戳：失败时不带时间戳再签一次。
+e2e_codesign() {
+  CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development: 1220582684@qq.com (9LM4RS5GL6)}"
+  codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$E2E_ROOT/Resources/DeskBox.entitlements" \
+    --timestamp "$1" >/dev/null 2>&1 && return 0
+  codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$E2E_ROOT/Resources/DeskBox.entitlements" \
+    --timestamp=none "$1" >/dev/null 2>&1
+}
+
 e2e_sign_if_needed() {
   [ -x "$BIN" ] || return 0
   codesign -d --entitlements - "$BIN" 2>/dev/null | grep -q 'com.apple.security.virtualization' && return 0
   CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development: 1220582684@qq.com (9LM4RS5GL6)}"
   security find-identity -v -p codesigning 2>/dev/null | grep -qF "$CODESIGN_IDENTITY" || return 0
-  codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$E2E_ROOT/Resources/DeskBox.entitlements" \
-    --timestamp "$BIN" >/dev/null 2>&1 || true
+  e2e_codesign "$BIN" || true
 }
 
 e2e_build_sign() {
@@ -119,8 +129,7 @@ e2e_build_sign() {
   if [ "${E2E_SKIP_BUILD:-0}" != 1 ]; then
     CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development: 1220582684@qq.com (9LM4RS5GL6)}"
     ( cd "$E2E_ROOT" && swift build -c release --product dbx-poc >/dev/null 2>&1 ) || die "swift build failed"
-    codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$E2E_ROOT/Resources/DeskBox.entitlements" \
-      --timestamp "$E2E_ROOT/.build/release/dbx-poc" >/dev/null 2>&1 || die "codesign failed"
+    e2e_codesign "$E2E_ROOT/.build/release/dbx-poc" || die "codesign failed"
   fi
   [ -x "$BIN" ] || die "dbx-poc 不存在：$BIN"
 }

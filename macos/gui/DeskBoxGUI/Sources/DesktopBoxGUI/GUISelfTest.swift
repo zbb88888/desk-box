@@ -325,17 +325,18 @@ final class GUISelfTest: @unchecked Sendable {
         pressKey("\r", keyCode: 36)
         try? await Task.sleep(for: .milliseconds(800))
         let afterReturn = viewModel.pendingConfirmation == nil ? "对话框收起" : "对话框仍在"
-        step("confirm-return-pressed", true, afterReturn)
+        step("confirm-return-pressed", true, "\(afterReturn) submitted=\(viewModel.submittedKinds)")
         if viewModel.pendingConfirmation == nil { viewModel.request(.rm, sandboxId: id, daemonManager: daemonManager) }
         guard await waitUntil(6, { !self.sheetButtons().isEmpty }) else { return step("confirm-escape-cancels", false, "对话框没有再出现") }
         pressKey("\u{1b}", keyCode: 53)
         guard await waitUntil(5, { viewModel.pendingConfirmation == nil && self.sheetButtons().isEmpty }) else {
             return step("confirm-escape-cancels", false, "Esc 之后对话框仍在")
         }
-        step("confirm-escape-cancels", true)
+        step("confirm-escape-cancels", true, "submitted=\(viewModel.submittedKinds)")
         // 重新打开，留给 ⌘Q。
         viewModel.request(.rm, sandboxId: id, daemonManager: daemonManager)
         guard await waitUntil(6, { !self.sheetButtons().isEmpty }) else { return step("confirm-reopened", false, "对话框没有再出现") }
+        step("confirm-reopened", true, "submitted=\(viewModel.submittedKinds)")
         step("flow-complete", true)
         // 返回后由 attach 里的包装发 ⌘Q；此时对话框仍然开着。
     }
@@ -572,7 +573,9 @@ final class GUISelfTest: @unchecked Sendable {
             // M44：真实 shell 输出的「回车重绘」——进度条只显示最后一次的内容，不是全部拼在一起。
             if round == 1 {
                 pty.sendInput("printf 'step-A\\rstep-B\\rstep-C\\n'; echo redraw-done")
-                guard await waitUntil(10, { pty.output.contains("redraw-done\n") }) else {
+                // M56：等的是 echo 的**输出行**（独占一行）。此前等 "redraw-done\n"，而回显的命令行本身
+                // 就以它结尾——机器忙时回显先到、输出还没到，条件提前满足，随后的断言偶发失败。
+                guard await waitUntil(10, { pty.output.contains("\nredraw-done\n") }) else {
                     return step("pty-carriage-return", false, "output=\(pty.output.suffix(200))")
                 }
                 // 取 printf 的输出行（不是回显的命令行：那一行里是字面的反斜杠 r）。
@@ -804,6 +807,9 @@ final class GUISelfTest: @unchecked Sendable {
     /// 内容是退出方式：`terminate`（正常）或 `forced`（AppQuit 的兜底）。
     func noteTerminating(path: AppQuit.Path) {
         FileManager.default.createFile(atPath: terminatedMarkerPath, contents: Data("\(path.rawValue)\n".utf8))
+        // M56：退出那一刻，这个进程提交过哪些请求。
+        let kinds = MainActor.assumeIsolated { self.viewModel?.submittedKinds ?? [] }
+        FileManager.default.createFile(atPath: reportPath + ".submitted", contents: Data((kinds.joined(separator: " ") + "\n").utf8))
     }
 
     private func startLagSampler() {

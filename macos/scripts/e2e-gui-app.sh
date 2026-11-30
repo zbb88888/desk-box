@@ -87,8 +87,7 @@ PY
 GUI_BIN="$APP/Contents/MacOS/DeskBoxGUI"
 # G7 要在 GUI 进程内起 display VM：需要 virtualization entitlement（与正式打包一致）。
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development: 1220582684@qq.com (9LM4RS5GL6)}"
-codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$E2E_ROOT/Resources/DeskBox.entitlements" \
-  --timestamp "$GUI_BIN" >/dev/null 2>&1 || die "GUI codesign 失败"
+e2e_codesign "$GUI_BIN" || die "GUI codesign 失败"
 DEFAULT_SOCK="$DBX_SUPPORT_ROOT/dbxd.sock"
 
 # launch_gui <report> <quit-after-seconds> <autostart YES|NO> [scenario] [quit-via]：后台启动，PID 记入 GUI_PID。
@@ -104,6 +103,13 @@ wait_gui_exit() {
     wait "$1" 2>/dev/null && GUI_RC=0 || GUI_RC=$?
   else
     GUI_RC=alive
+    # M56：杀掉之前先留一份主线程的调用栈——「没退出」事后只剩这一个事实，查不出卡在哪。
+    if command -v sample >/dev/null 2>&1; then
+      sample "$1" 2 -file "$E2E_WORK/hang-$1.sample.txt" >/dev/null 2>&1
+      printf '[%s] DIAG: GUI pid=%s 未退出；主线程调用栈（自顶向下前 28 帧）：\n' "$E2E_TAG" "$1"
+      awk '/Thread_.*DispatchQueue_1: com.apple.main-thread/{on=1} on{print} /^$/{if(on) exit}' "$E2E_WORK/hang-$1.sample.txt" 2>/dev/null \
+        | head -30 | cut -c1-170 | sed 's/^/        /'
+    fi
     kill -9 "$1" 2>/dev/null; wait "$1" 2>/dev/null
   fi
 }
@@ -331,6 +337,9 @@ step_ok confirm-dialog-on-screen && pass "G10 确认对话框真的挂在主窗�
 step_ok confirm-dialog-buttons && pass "G10 对话框里的按钮是「$(step_detail confirm-dialog-buttons)」（确认按钮说的是要做的事）" || fail "G10 对话框按钮：$(step_detail confirm-dialog-buttons)"
 if grep -q 'confirm-stop' "$E2E_WORK/flow.out"; then
   step_ok confirm-stop && pass "G10 Stop 先确认：$(step_detail confirm-stop)" || fail "G10 Stop 确认：$(step_detail confirm-stop)"
+elif ! step_ok resume-host-locked-presented; then
+  # M56：只有 resume 确实因锁屏失败才算「锁屏跳过」。此前流程在别处中断也被记成了锁屏。
+  fail "G10 Stop 的确认：流程没有走到这一步"
 else
   skip_locked "G10 Stop 的确认（沙箱停在 suspended，没有 Stop 可点）" 2>/dev/null || skip "G10 Stop 的确认（沙箱停在 suspended，没有 Stop 可点）"
 fi
@@ -433,7 +442,10 @@ step_ok confirm-escape-cancels && pass "G14 Esc 取消对话框（按回车之�
 assert_quit "G14 确认对话框开着时的 ⌘Q" "$R11"
 sleep 1
 BAD=$(grep -vE '^(ps|info)$' "$FAKE_LOG2" 2>/dev/null | sort -u | tr '\n' ' ')
-[ -s "$FAKE_LOG2" ] && [ -z "$BAD" ] && pass "G14 退出没有顺手执行待确认的操作：daemon 只收到过 ps / info（没有 rm）" || fail "G14 daemon 收到了：[$BAD]（日志 $(wc -l < "$FAKE_LOG2" 2>/dev/null) 行）"
+[ -s "$FAKE_LOG2" ] && [ -z "$BAD" ] && pass "G14 退出没有顺手执行待确认的操作：daemon 只收到过 ps / info（没有 rm）" \
+  || fail "G14 daemon 收到了：[$BAD]（全部请求：$(tr '\n' ' ' < "$FAKE_LOG2")；App 提交过：[$(cat "$R11.submitted" 2>/dev/null)]；步骤：$(cut -f2,3 "$E2E_WORK/flow.out" | tr '\t\n' '=|' | cut -c1-400)）"
+# M56：App 一侧也核对——请求在后台线程发出，来不及到达 daemon 的也算。
+[ -f "$R11.submitted" ] && [ -z "$(tr -d ' \n' < "$R11.submitted")" ] && pass "G14 App 进程退出时没有提交过任何操作请求" || fail "G14 App 提交过：[$(cat "$R11.submitted" 2>/dev/null)]"
 kill "$FAKE_PID" 2>/dev/null; wait "$FAKE_PID" 2>/dev/null
 rm -f "$DEFAULT_SOCK"
 

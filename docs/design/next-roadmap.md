@@ -56,6 +56,7 @@
 | M53 ✅ | GUI：Rm / Restart / Stop / Shutdown Daemon 先确认 | INV-08（可运维性） | S | 已完成。见 `m53-confirm-destructive-actions.md` |
 | M54 ✅ | 自检点确认对话框里真实的按钮；对话框开着时 ⌘Q | INV-08 | S | 已完成。见 `m54-real-dialog-buttons-and-quit.md` |
 | M55 ✅ | Restart / Shutdown Daemon 的确认走真机流程；对话框的回车与 Esc | INV-08 | S | 已完成。见 `m55-confirmations-end-to-end.md` |
+| M56 ◐ | 满载下循环 GUI 套件查偶发失败：resume 时两台 VM 共用磁盘 attachment（已修）、退出时不执行待确认操作（防御）、2 处测试竞争（已修）；关闭 daemon 后 ⌘Q 挂起 1 次未查清 | INV-08 | M | 部分完成。见 `m56-flake-hunt.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

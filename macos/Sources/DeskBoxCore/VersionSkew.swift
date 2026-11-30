@@ -26,7 +26,7 @@ public struct DaemonInfo: Sendable, Codable, Equatable {
 
 public enum BuildRevision {
     /// 这份代码的修订号。**每个改动了 daemon 行为的里程碑加一**（数值取里程碑编号）。
-    public static let current = 51
+    public static let current = 56
 
     /// 值得在「daemon 较旧」的提示里点名的修复：(引入它的修订号, 一句话)。
     /// 只列用户能感受到的——崩溃、挂死、数据或隔离问题。
@@ -37,6 +37,7 @@ public enum BuildRevision {
         (43, "guest 控制进程退出后请求要等到超时才失败"),
         (46, "终端大量输出时 daemon 可能崩溃，名下所有沙箱一起丢失"),
         (49, "监听 socket 失效时 daemon 以 100% CPU 空转"),
+        (56, "机器忙时 resume 偶尔被拒绝（storage device attachment is invalid）"),
     ]
 
     public enum Skew: Equatable, Sendable {

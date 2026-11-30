@@ -19,8 +19,13 @@ final class PtySessionModel: ObservableObject, @unchecked Sendable {
         self.client = client
     }
 
+    /// M56：打开与关闭终端的请求排在同一个串行队列上。
+    /// 此前两者各自丢到并发队列：关掉终端马上再开时，「打开」可能比「关闭」先到 daemon，
+    /// 被以「这台沙箱已有终端会话」拒绝（全量回归里出现过一次）。
+    private static let lifecycleQueue = DispatchQueue(label: "deskbox.gui.pty-lifecycle")
+
     func open() {
-        DispatchQueue.global().async {
+        Self.lifecycleQueue.async {
             do {
                 var req = DaemonRequest(kind: "ptyOpen")
                 req.sandboxId = self.sandboxId
@@ -41,7 +46,7 @@ final class PtySessionModel: ObservableObject, @unchecked Sendable {
     func close() {
         if let sid = sessionId {
             let client = self.client
-            DispatchQueue.global().async {
+            Self.lifecycleQueue.async {
                 var req = DaemonRequest(kind: "ptyClose")
                 req.ptySessionId = sid
                 // daemon 会等 guest 确认 shell 已退出（最多 2s），客户端要等得更久一点。

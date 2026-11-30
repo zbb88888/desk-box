@@ -59,6 +59,9 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
     /// 一次性 exec 的输出（移入 viewModel：exec 必须离主线程，@State 不便跨线程回写）。
     @Published var execOutput: String = ""
     /// M51：正在运行的 daemon 与这个 App 的修订不一致时的说明（nil = 一致，或还没查）。
+    /// M56：这个进程里经 `submit` 发出过的请求种类（按顺序）。供自检在退出时核对
+    ///「有没有发出不该发的请求」——请求是在后台线程发的，光看 daemon 一侧收到了什么会漏掉来不及发出去的。
+    private(set) var submittedKinds: [String] = []
     /// M53：等用户确认的操作（nil = 没有）。
     @Published var pendingConfirmation: ConfirmationPrompt?
     @Published var daemonSkewNote: String?
@@ -139,6 +142,9 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
                         completion: (@MainActor @Sendable (Result<DaemonResponse, Error>) -> Void)? = nil) {
         guard let prompt = pendingConfirmation else { return }
         pendingConfirmation = nil
+        // M56：App 正在退出时，对话框是被我们收起的，不是用户点了确认。
+        // （confirmPending 只会在主线程上被调用：按钮动作 / 自检。）
+        guard !MainActor.assumeIsolated({ AppQuit.isQuitting }) else { return }
         switch prompt.target {
         case .sandbox(let action, let sandboxId):
             guard let request = SandboxRowActions.request(for: action, sandboxId: sandboxId) else { return }
@@ -202,6 +208,7 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
                 completion: (@MainActor @Sendable (Result<DaemonResponse, Error>) -> Void)? = nil) {
         let client = self.client
         let kind = request.kind
+        submittedKinds.append(kind)
         let timeout = Self.timeoutSeconds(forKind: kind)
         DispatchQueue.global().async {
             let result: Result<DaemonResponse, Error>

@@ -96,6 +96,8 @@ struct DockerMainView: View {
         }
         // M31：退出前由 AppQuit 请求收起所有 sheet（有 sheet 时 AppKit 拒绝终止）。
         .onReceive(NotificationCenter.default.publisher(for: AppQuit.dismissSheetsRequest)) { _ in
+            // M56：确认对话框也是 sheet。退出时把它当作「取消」收起——绝不能当作「确认」。
+            viewModel.cancelPending()
             terminalSandboxId = nil
             consoleSandboxId = nil
             displayPresented = false

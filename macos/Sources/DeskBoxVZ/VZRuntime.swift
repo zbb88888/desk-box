@@ -617,6 +617,25 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         try SecureFile.write(payload, to: tempURL)
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
+        // M56：先让旧的那台退场，再用同一份 configuration 建新的。
+        // suspend 之后旧 machine 一直停在 paused——它仍然占着这份 configuration 里的磁盘 attachment。
+        // 此前这里直接再建一台并 restore，两台机器短暂共用同一个 attachment；VZ 偶尔（机器忙时）
+        // 以 "The storage device attachment is invalid" 拒绝 restore。
+        // 旧连接也在这里关掉（它属于旧 machine；此前要等到新 machine 跑起来之后才关）。
+        let retired: VZVirtualMachine? = try await onQueue {
+            let record = try self.require(handle)
+            self.closeSocketOnQueue(record)
+            record.controlSocket = nil
+            record.secureSession = nil
+            record.bootstrapState = .notConnected
+            record.machine.delegate = nil      // 这次停机是我们自己发起的，不是 guest 出了事
+            return self.machineCanStop(record.machine) ? record.machine : nil
+        }
+        if let retired {
+            // 停不掉也继续：最坏情况与此前相同（restore 可能被拒，沙箱留在 suspended，可以重试）。
+            try? await self.stopMachine(retired)
+        }
+
         // VZ 要求 restore 目标 machine 处于 stopped：从同一 configuration 重建一台。
         let machine = try await onQueue { () -> VZVirtualMachine in
             let record = try self.require(handle)
