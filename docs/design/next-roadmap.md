@@ -72,6 +72,7 @@
 | M69 ✅ | 候选 guest 按当前源码重建（含 M68，未安装）；doctor 对它无发现；M68 在正式构建上通过 | INV-08 | S | 已完成（锁屏下，回归不完整）。见 `m69-candidate-rebuilt-with-m68.md` |
 | M70 ✅ | CredentialGrant：path 范围按段判定、歧义路径拒绝；grant / target 的解码经过校验（此前绕过） | INV-02 | S | 已完成（核心库；尚未被运行路径调用）。见 `m70-grant-path-scope-and-validated-decoding.md` |
 | M71 ✅ | OCI 校验：gid 必须是 nobody、参数 / 环境值拒绝 NUL 与控制字符；凭据域 ID 按 ASCII 判定；broker 解析自己校验文件名；`WorkloadSpecCompiler` 的越界崩溃与 root 组 | INV-02 / INV-06 | S | 已完成（单元测试）。见 `m71-oci-gid-domain-id-and-core-hardening.md` |
+| M72 ✅ | **broker 自动跟随跳转绕过 allowlist 与环回 / 内网防线**（运行中路径）：逐跳重新过策略门、凭据按跳选取、会话不留状态、应答边收边截 | INV-03 / INV-04 | M | 已完成（单元测试含修复前对照 + 真实网络 E2E）。见 `m72-broker-redirects.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

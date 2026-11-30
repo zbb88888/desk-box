@@ -33,7 +33,8 @@ for asset in $(python3 -c "import json,sys;print(' '.join(json.load(open(sys.arg
   cp -c "$SRC_GUEST/$asset" "$E2E_WORK/guest/$asset" 2>/dev/null || cp "$SRC_GUEST/$asset" "$E2E_WORK/guest/$asset"
 done
 MANIFEST="$E2E_WORK/guest/manifest.json"
-printf '{"allowedHosts":["example.com"],"allowedSchemes":["https"],"maxResponseBytes":65536}\n' > "$E2E_WORK/guest/broker-policy.json"
+# google.com 在 allowlist 里而 www.google.com 不在：前者对任何请求都 301 到后者（B7 用它验证跳转不被跟随）。
+printf '{"allowedHosts":["example.com","google.com"],"allowedSchemes":["https"],"maxResponseBytes":65536}\n' > "$E2E_WORK/guest/broker-policy.json"
 
 e2e_start_daemon || die "daemon 未就绪"
 new_sandbox() {
@@ -199,6 +200,24 @@ C
       grep -q '^rc=8$' "$O" && [ "$(tail -1 "$O" | tr -d ' ')" = "$HOST_BYTES" ] \
         && pass "B6 上游 404：此前下载好的同名文件原样保留（仍是 $HOST_BYTES 字节；此前会被清空）" || fail "B6 404 之后：out=[$(tr '\n' '|' < "$O")] err=[$(head -c 120 "$E")]"
     fi
+    # ---------- B7（M72）：allowlist 里的主机把请求跳转到 allowlist 之外 ----------
+    # 此前 broker 用的 URLSession 会自动跟随跳转，而策略门只看最初的 URL：应答内容照样回给沙箱。
+    REDIR=$(curl -sS --max-time 8 -o /dev/null -w '%{http_code} %{redirect_url}' https://google.com/ 2>/dev/null || true)
+    case "$REDIR" in
+      30[1278]\ https://www.google.com/*)
+        # 落点是 inbound/index.html——正是上面 B5 / B6 下载好的那个文件（inbound 属主是 root，workload 删不掉它）。
+        x 25 'brokerreq https://google.com/; echo "rc=$?"; wc -c < /workspace/inbound/index.html'
+        grep -q '^rc=8$' "$O" && grep -q '跳转' "$E" && grep -q 'www.google.com' "$E" \
+          && pass "B7 allowlist 内的主机跳转到 allowlist 之外（google.com → www.google.com）：不跟随，brokerreq 退出码 8 并说明原因" \
+          || fail "B7 跳转被跟随或原因不明：out=[$(tr '\n' '|' < "$O" | cut -c1-200)] err=[$(head -c 200 "$E")]"
+        sleep 0.5
+        grep -q 'broker: fetch failed host=google.com .*拒绝跟随跳转' "$DAEMON_LOG" && pass "B7 宿主日志记下了被拒绝的跳转（只记主机名）" || fail "B7 宿主日志里没有跳转被拒的记录：$(grep 'broker:' "$DAEMON_LOG" | tail -2 | cut -c1-200)"
+        if [ "$BV" -ge 4 ]; then
+          [ "$(tail -1 "$O" | tr -d ' ')" = "$HOST_BYTES" ] && pass "B7 被拒绝的跳转没有动落点上已有的文件（仍是 $HOST_BYTES 字节的 example.com 页面，不是 google 的内容）" || fail "B7 已有文件被动过：[$(tail -1 "$O")] 期望 $HOST_BYTES"
+        fi
+        ;;
+      *) skip_na "B7 跳转不被跟随（真实网络）" "https://google.com/ 现在不是 3xx → www.google.com（$REDIR）；由 BrokerRedirectTests 用本地 HTTP 服务覆盖" ;;
+    esac
   else
     skip "B5 宿主访问不了 https://example.com，无法验证真实下载"
   fi

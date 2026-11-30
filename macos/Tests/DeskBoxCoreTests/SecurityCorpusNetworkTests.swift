@@ -87,6 +87,8 @@ final class SecurityCorpusNetworkTests: XCTestCase {
 
     func testRedirectToNonAllowlistedHostIsDenied() {
         // 3xx 目标必须重新过策略门，不允许跟随到 allowlist 之外。
+        // 注意：这一条只检查「策略对那个目标的判定」，并不检查 broker 真的会对跳转目标做判定。
+        // M72 之前它实际上不会（URLSession 自动跟随）。真正的行为测试在 BrokerRedirectTests。
         let target = URL(string: "https://evil.example.net/steal")!
         XCTAssertFalse(policy().decision(for: target).isAllowed)
     }
