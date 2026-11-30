@@ -44,9 +44,18 @@ FDS=$("$BIN" stats --daemon-sock "$SOCK" "$ID" --json 2>/dev/null | python3 -c "
 doctor --daemon-sock "$SOCK"
 grep -q "^sandbox    $ID  running" "$OUT" && pass "D2 列出了 running 的沙箱" || fail "D2 没有列出沙箱：$(cat "$OUT")"
 if [ "$FDS" -ge 1 ]; then
-  grep -q 'ok guest 资产是最新的' "$OUT" && ! grep -q '^  ! \[' "$OUT" && pass "D2 这套 guest 是新资产：没有任何发现" || fail "D2 新 guest 却有发现：$(grep '^  ' "$OUT" | tr '\n' '|')"
-  doctor --strict --daemon-sock "$SOCK"
-  [ "$RC" = 0 ] && pass "D2 新 guest：--strict 退出码 0" || fail "D2 --strict rc=$RC"
+  if grep -q 'ok guest 资产是最新的' "$OUT" && ! grep -q '^  ! \[' "$OUT"; then
+    pass "D2 这套 guest 是新资产：没有任何发现"
+    doctor --strict --daemon-sock "$SOCK"
+    [ "$RC" = 0 ] && pass "D2 新 guest：--strict 退出码 0" || fail "D2 --strict rc=$RC"
+  elif ! grep -q '^  ! \[isolation\]' "$OUT"; then
+    # M68：较新但不是最新的 guest（例如按更早的源码构建的候选）——没有隔离问题，但缺后来的修复。doctor 应如实列出。
+    pass "D2 这套 guest 较新但不是最新：没有隔离问题，doctor 列出它缺的 $(grep -c '^  ! \[' "$OUT") 项（$(grep '^  ! \[' "$OUT" | sed 's/^  ! //' | cut -c1-40 | tr '\n' '|')）"
+    doctor --strict --daemon-sock "$SOCK"
+    [ "$RC" = 3 ] && pass "D2 有可靠性问题时 --strict 退出码 3" || fail "D2 --strict rc=$RC"
+  else
+    fail "D2 新 guest 却有隔离问题：$(grep '^  ' "$OUT" | tr '\n' '|')"
+  fi
 else
   N_ISO=$(grep -c '^  ! \[isolation\]' "$OUT" || true)
   [ "$N_ISO" = 3 ] && grep -q '^  ! \[reliability\].*1023' "$OUT" && grep -q '^  ! \[feature\].*取消' "$OUT" \
@@ -67,7 +76,8 @@ sb = [s for s in d["sandboxes"] if s["sandboxId"] == sys.argv[2]][0]
 ids = sorted(f["id"] for f in sb.get("findings", []))
 ok = isinstance(d["clientRevision"], int) and d["daemon"]["revision"] == d["clientRevision"] and "daemonNote" not in d
 expected_empty = int(sys.argv[3]) >= 1
-ok = ok and ((ids == []) if expected_empty else ("child-fds" in ids and "exec-output" in ids))
+# 新 guest：没有隔离类的发现（较新但不是最新的 guest 可能缺后来的可靠性修复，文本那边已单独核对）。
+ok = ok and (("child-fds" not in ids and "workspace-receiver" not in ids) if expected_empty else ("child-fds" in ids and "exec-output" in ids))
 print("OK" if ok else "BAD %s" % json.dumps(d, ensure_ascii=False)[:300])
 PY
 [ "$(cat "$E2E_WORK/json.out")" = OK ] && pass "D4 --json 可解析，修订号与发现和文本一致" || fail "D4 $(cat "$E2E_WORK/json.out")"

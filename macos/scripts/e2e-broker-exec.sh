@@ -143,6 +143,34 @@ C
     skip "B2 / B3 需要 aarch64-linux-musl 交叉编译器来构建测试辅助程序"
   fi
 
+  # ---------- B6（M68）：失败的下载不留下东西，也不毁掉已有的文件 ----------
+  # 此前 guest 在**收到请求时**就把目标文件打开并截断。用被策略拒绝的地址触发失败（不需要网络）。
+  # （上面的 B1 已经让 guest 建了 /workspace/inbound——属主是 root，workload 不能在里面建文件。）
+  x 10 'brokerreq https://not-allowed.invalid/brand-new.txt; echo "rc=$?"; ls -a /workspace/inbound | tr "\n" " "'
+  LISTING=$(tail -1 "$O")
+  if [ "$BV" -ge 4 ]; then
+    grep -q '^rc=8$' "$O" && ! printf '%s' "$LISTING" | grep -q 'brand-new.txt' \
+      && pass "B6 下载失败后，目标位置没有留下空文件" || fail "B6 留下了文件：[$LISTING] out=[$(tr '\n' '|' < "$O")]"
+    ! printf '%s' "$LISTING" | grep -q '\.dbx-part-' && pass "B6 没有残留的临时文件（inbound 里：$LISTING）" || fail "B6 残留临时文件：[$LISTING]"
+    # 另起一台沙箱：inbound 由 workload 自己先建（它因此能在里面放东西）——已有的同名文件、以及放在目标位置的符号链接。
+    MAIN_ID="$ID"; new_sandbox
+    x 10 'mkdir -p /workspace/inbound && printf "precious-content\n" > /workspace/inbound/keep.txt && echo placed; brokerreq https://not-allowed.invalid/keep.txt; echo "rc=$?"; echo "keep=[$(cat /workspace/inbound/keep.txt)]"; ls -a /workspace/inbound | tr "\n" " "'
+    grep -q '^placed$' "$O" && pass "B6 对照：workload 在自己建的 inbound 里放了一个同名文件" || fail "B6 对照失败：out=[$(tr '\n' '|' < "$O")] err=[$(head -c 200 "$E")]"
+    grep -q '^rc=8$' "$O" && grep -q '^keep=\[precious-content\]$' "$O" && ! tail -1 "$O" | grep -q '\.dbx-part-' \
+      && pass "B6 下载失败后，目标位置原有的同名文件原样保留（此前会被清空）" || fail "B6 已有文件被动过：out=[$(tr '\n' '|' < "$O")] err=[$(head -c 200 "$E")]"
+    x 10 'printf "outside\n" > /workspace/outside.txt && ln -s /workspace/outside.txt /workspace/inbound/link.txt && echo linked; brokerreq https://not-allowed.invalid/link.txt; echo "rc=$?"; cat /workspace/outside.txt; ls -a /workspace/inbound | tr "\n" " "'
+    grep -q '^linked$' "$O" && grep -q '^rc=[1-9]' "$O" && grep -q '^outside$' "$O" && grep -q 'cannot open target' "$E" && ! tail -1 "$O" | grep -q '\.dbx-part-' \
+      && pass "B6 目标位置是 workload 放的符号链接：请求在 guest 里就被拒绝，链接指向的文件没有被触碰，没有临时文件残留" || fail "B6 符号链接：out=[$(tr '\n' '|' < "$O")] err=[$(head -c 200 "$E")]"
+    "$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
+    ID="$MAIN_ID"
+  else
+    if printf '%s' "$LISTING" | grep -q 'brand-new.txt'; then
+      printf '[%s] KNOWN-DEFECT（broker 入口版本 %s < 4）：下载失败后 /workspace/inbound 里留下了空文件 brand-new.txt（M68 已在 guest 源码里修复）\n' "$E2E_TAG" "$BV"
+    else
+      log "B6 这套 guest（broker 入口版本 $BV）没有表现出「失败的下载留下空文件」：[$LISTING]"
+    fi
+  fi
+
   # ---------- B5：真实下载，在同一条 exec 期间到达 ----------
   if curl -fsS --max-time 8 -o /dev/null https://example.com/ 2>/dev/null; then
     # 不轮询：brokerreq 返回 0 的那一刻文件就必须完整。
@@ -159,6 +187,17 @@ C
     fi
     x 25 'brokerreq https://example.com/dbx-no-such-page-404.txt; echo "rc=$?"'
     grep -q '^rc=8$' "$O" && grep -q '404' "$E" && pass "B5 上游 404：brokerreq 退出码 8，stderr 含状态码" || fail "B5 404：out=[$(cat "$O")] err=[$(cat "$E")]"
+    if [ "$BV" -ge 4 ]; then
+      # M68：成功的下载替换已有文件（内容完整），不留临时文件；404 不动已有文件。
+      # 此时 inbound/index.html 是上面成功下载的那份（属主是 workload，内容可改）。
+      x 25 'printf "old\n" > /workspace/inbound/index.html; brokerreq https://example.com/ || exit 9; wc -c < /workspace/inbound/index.html; ls -a /workspace/inbound | tr "\n" " "'
+      [ "$RC" = 0 ] && [ "$(sed -n 1p "$O" | tr -d ' ')" = "$HOST_BYTES" ] && ! tail -1 "$O" | grep -q '\.dbx-part-' \
+        && pass "B6 成功的下载完整替换已有的同名文件（$HOST_BYTES 字节），不留临时文件" || fail "B6 替换：rc=$RC out=[$(tr '\n' '|' < "$O")]"
+      # https://example.com/index.html 返回 404，而它的落点正是刚下载好的 inbound/index.html。
+      x 25 'brokerreq https://example.com/index.html; echo "rc=$?"; wc -c < /workspace/inbound/index.html'
+      grep -q '^rc=8$' "$O" && [ "$(tail -1 "$O" | tr -d ' ')" = "$HOST_BYTES" ] \
+        && pass "B6 上游 404：此前下载好的同名文件原样保留（仍是 $HOST_BYTES 字节；此前会被清空）" || fail "B6 404 之后：out=[$(tr '\n' '|' < "$O")] err=[$(head -c 120 "$E")]"
+    fi
   else
     skip "B5 宿主访问不了 https://example.com，无法验证真实下载"
   fi

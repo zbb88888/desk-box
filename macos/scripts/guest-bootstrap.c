@@ -47,7 +47,7 @@
  * SIGPIPE 杀掉。2 = exec 期间同样受理；忽略 SIGPIPE；空闲的客户端连接有接收超时。 */
 /* 3（M43）= 请求方的连接保持到拉取结束，应答带真实结果（"OK <status> <bytes>" / "ERR <原因>"）；
  * 此前是受理即答 "OK"，失败时 guest 里只留下一个空文件。 */
-#define DBX_BROKER_VERSION 3
+#define DBX_BROKER_VERSION 4
 
 /* M46：exec / pty 的子进程不再继承 bootstrap 的文件描述符（见 close_fds_from）。旧 guest 不上报。 */
 #define DBX_CHILD_FDS_VERSION 1
@@ -1339,6 +1339,38 @@ static int ws_open_beneath(const char *rel, mode_t mode, int do_truncate) {
     return fd;
 }
 
+/* M68：逐级 O_NOFOLLOW 打开 /workspace 下的一个目录（不存在就建），返回目录描述符。
+ * 与 ws_open_beneath 同样的走法；给需要在同一个目录里做多步操作（建临时文件、改名、删除）的调用方用。 */
+static int ws_open_dir_beneath(const char *rel_dir) {
+    char buf[224];
+    size_t len = strlen(rel_dir);
+    if (len == 0 || len >= sizeof(buf)) return -1;
+    memcpy(buf, rel_dir, len + 1);
+    int dirfd = open("/workspace", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dirfd < 0) return -1;
+    char *component = buf;
+    while (component && *component) {
+        char *slash = strchr(component, '/');
+        if (slash) *slash = 0;
+        if (component[0] == 0 || strcmp(component, ".") == 0 || strcmp(component, "..") == 0) { close(dirfd); return -1; }
+        (void)mkdirat(dirfd, component, 0755);
+        int next = openat(dirfd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        close(dirfd);
+        if (next < 0) return -1;
+        dirfd = next;
+        component = slash ? slash + 1 : NULL;
+    }
+    return dirfd;
+}
+
+/* 目录里的 `name` 可以作为下载的落点吗：不存在，或者是一个只有一个硬链接的普通文件。
+ * （符号链接、FIFO、目录、多硬链接的文件都不行——与 ws_open_beneath 对已存在对象的要求相同。） */
+static int ws_target_acceptable(int dirfd, const char *name) {
+    struct stat st;
+    if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT;
+    return S_ISREG(st.st_mode) && st.st_nlink == 1;
+}
+
 static int ws_emit_ack(int fd, int encrypted, uint64_t *sequence, const uint8_t *request_id,
                        const char *ws_id, int ok, const char *error) {
     char body[192];
@@ -1530,6 +1562,11 @@ static uint32_t broker_open_id[4] = {0, 0, 0, 0};
 static int broker_client_fd[4] = {-1, -1, -1, -1};
 static unsigned long broker_written[4] = {0, 0, 0, 0};
 static time_t broker_started[4] = {0, 0, 0, 0};
+/* M68：下载先写进同目录下的临时文件，成功了才改名到目标位置。
+ * 此前在**收到请求时**就把目标文件打开并截断：下载被策略拒绝 / 上游 404 / 超时之后，目标位置留下一个空文件；
+ * 那里原本有一个同名的好文件的话，它已经被清空了。 */
+static char broker_tmp_name[4][40];
+static char broker_final_name[4][200];
 enum { BROKER_SLOT_MAX_SECONDS = 180 };
 
 static void broker_reply(int cfd, const char *line) {
@@ -1538,9 +1575,33 @@ static void broker_reply(int cfd, const char *line) {
     close(cfd);
 }
 
-/* 结束一个在途请求：关文件、应答客户端、释放槽位。 */
+/* M68：把临时文件改名到目标位置。0 = 成功。 */
+static int broker_commit_slot(int i) {
+    if (broker_open_fd[i] < 0 || broker_tmp_name[i][0] == 0) return -1;
+    (void)fsync(broker_open_fd[i]);
+    int dirfd = ws_open_dir_beneath("inbound");
+    if (dirfd < 0) return -1;
+    int rc = -1;
+    /* 下载期间 workload 可能在目标位置放了别的东西：重新确认，再改名。
+     * renameat 替换的是目录项本身，不会跟随目标位置上的符号链接。 */
+    if (ws_target_acceptable(dirfd, broker_final_name[i])
+        && renameat(dirfd, broker_tmp_name[i], dirfd, broker_final_name[i]) == 0) {
+        broker_tmp_name[i][0] = 0;     /* 已经不是临时文件了：finish 不要再删 */
+        rc = 0;
+    }
+    close(dirfd);
+    return rc;
+}
+
+/* 结束一个在途请求：关文件、删掉没有转正的临时文件、应答客户端、释放槽位。 */
 static void broker_finish_slot(int i, const char *reply) {
     if (broker_open_fd[i] >= 0) { (void)fsync(broker_open_fd[i]); close(broker_open_fd[i]); }
+    if (broker_tmp_name[i][0] != 0) {
+        int dirfd = ws_open_dir_beneath("inbound");
+        if (dirfd >= 0) { (void)unlinkat(dirfd, broker_tmp_name[i], 0); close(dirfd); }
+        broker_tmp_name[i][0] = 0;
+    }
+    broker_final_name[i][0] = 0;
     broker_reply(broker_client_fd[i], reply);
     broker_open_fd[i] = -1;
     broker_client_fd[i] = -1;
@@ -1596,16 +1657,25 @@ static void broker_accept_one(int ctl_fd, int record_mode, uint64_t *sequence) {
                         broker_reply(cfd, "ERR busy: too many broker requests in flight\n");
                         return;
                     }
-                    /* M37：与 workspace 同步同一个问题——这里由 workload 自己触发，且带 O_TRUNC。 */
-                    char rel[256];
-                    int mn = snprintf(rel, sizeof(rel), "inbound/%s", base);
-                    int ofd = (mn > 0 && (size_t)mn < sizeof(rel)) ? ws_open_beneath(rel, 0644, 1) : -1;
+                    /* M37：目录逐级 O_NOFOLLOW 打开；目标位置上已有的对象必须是普通文件。
+                     * M68：不再在这里打开并截断目标——写进同目录的临时文件，成功后再改名。 */
+                    uint32_t req_id = next_broker_req_id++;
+                    char tmp_name[40];
+                    snprintf(tmp_name, sizeof(tmp_name), ".dbx-part-%u", req_id);
+                    int ofd = -1;
+                    int inbound = strlen(base) < sizeof(broker_final_name[0]) ? ws_open_dir_beneath("inbound") : -1;
+                    if (inbound >= 0) {
+                        if (ws_target_acceptable(inbound, base)) {
+                            (void)unlinkat(inbound, tmp_name, 0);      /* 上一个进程留下的同名残留 */
+                            ofd = openat(inbound, tmp_name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+                        }
+                        close(inbound);
+                    }
                     if (ofd < 0) {
                         broker_reply(cfd, "ERR cannot open target under /workspace/inbound\n");
                         return;
                     }
                     (void)fchown(ofd, 65534, 65534);
-                    uint32_t req_id = next_broker_req_id++;
                     char body[768];
                     int bn = snprintf(body, sizeof(body),
                                       "{\"reqId\":%u,\"url\":\"%s\",\"savePath\":\"%s\"}",
@@ -1613,11 +1683,15 @@ static void broker_accept_one(int ctl_fd, int record_mode, uint64_t *sequence) {
                     if (bn <= 0 || (size_t)bn >= sizeof(body)
                         || send_any_frame(ctl_fd, record_mode, 21, (*sequence)++, NULL, body, (size_t)bn) != 0) {
                         close(ofd);
+                        int cleanup = ws_open_dir_beneath("inbound");
+                        if (cleanup >= 0) { (void)unlinkat(cleanup, tmp_name, 0); close(cleanup); }
                         broker_reply(cfd, "ERR cannot reach host broker\n");
                         return;
                     }
                     /* M43：不立刻应答。连接留到 brokerEnd 到达，届时带上真实结果。 */
                     broker_open_fd[slot] = ofd;
+                    snprintf(broker_tmp_name[slot], sizeof(broker_tmp_name[slot]), "%s", tmp_name);
+                    snprintf(broker_final_name[slot], sizeof(broker_final_name[slot]), "%s", base);
                     broker_open_id[slot] = req_id;
                     broker_client_fd[slot] = cfd;
                     broker_written[slot] = 0;
@@ -1657,7 +1731,12 @@ static void broker_handle_frame(uint16_t kind, const char *payload) {
         char line[320];
         long status = (long)ws_extract_u64(payload, "\"status\"", 0);
         if (strstr(payload, "\"ok\":true") != NULL) {
-            snprintf(line, sizeof(line), "OK %ld %lu\n", status, broker_written[found]);
+            /* M68：下载完整到齐了才把它放到目标位置。 */
+            if (broker_commit_slot(found) == 0) {
+                snprintf(line, sizeof(line), "OK %ld %lu\n", status, broker_written[found]);
+            } else {
+                snprintf(line, sizeof(line), "ERR cannot move the download into place under /workspace/inbound\n");
+            }
         } else {
             /* 取出 "error":"…"（到下一个未转义的引号为止），压成一行可打印文本。 */
             char reason[240] = "fetch failed";

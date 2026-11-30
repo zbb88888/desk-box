@@ -68,6 +68,7 @@
 | M65 ✅ | 验证欠账：`e2e-evidence.py debt`——没有被验证的断言上一次被验证是哪个 commit、此后改了多少产品代码、哪些从未被验证 | INV-08 | S | 已完成。见 `m65-verification-debt.md` |
 | M66 ✅ | 证据记录「通过了哪些断言」；`debt` 找出上次通过、这次既没通过也没记跳过的断言（下一次完整回归之后才有可比的基线） | INV-08 | S | 已完成。见 `m66-silently-unexecuted-assertions.md` |
 | M67 ✅ | 静态排查锁屏时不执行的断言；锁屏跳过改为一条断言一条（标签与通过时相同），自检加 lint | INV-08 | S | 已完成。见 `m67-one-skip-per-assertion.md` |
+| M68 ✅ | guest：broker 下载先写临时文件、成功才改名——失败不再留下空文件、不再清空已有的同名文件（`brokerVersion` 4）；doctor 报告缺这项修复的 guest | INV-05 / INV-08 | S | 已完成（补丁版夹具验证；候选未重建）。见 `m68-failed-broker-download-leaves-nothing.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

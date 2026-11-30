@@ -167,6 +167,10 @@ public enum GuestCapabilityReport {
             findings.append(.init(id: "broker-result", severity: .reliability,
                 summary: "brokerreq 在下载被拒绝 / 失败时仍然返回 0（M43）"))
         }
+        if (stats.brokerVersion ?? 1) < 4 {
+            findings.append(.init(id: "broker-partial", severity: .reliability,
+                summary: "broker 下载失败（被策略拒绝 / 上游出错 / 超时）时，/workspace/inbound 里留下空文件；那里原有的同名文件会被清空（M68）"))
+        }
         if (stats.execCancelVersion ?? 0) < 1 {
             findings.append(.init(id: "exec-cancel", severity: .feature,
                 summary: "不支持取消在途的 exec（Ctrl-C / Cancel 只会让客户端退出）（M41）"))

@@ -10,7 +10,7 @@ final class DoctorTests: XCTestCase {
     }
 
     func testCurrentDaemonAndGuest() throws {
-        let current = try stats(#"{"cpuUsageUsec":1,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":3,"childFdsVersion":1}"#)
+        let current = try stats(#"{"cpuUsageUsec":1,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":4,"childFdsVersion":1}"#)
         let report = try DoctorCLI.gather { request in
             switch request.kind {
             case "ps": return DaemonResponse(ok: true, sandboxes: [self.info("A", "running"), self.info("B", "suspended")])
@@ -65,7 +65,7 @@ final class DoctorTests: XCTestCase {
             default: XCTFail(request.kind); return DaemonResponse(ok: false)
             }
         }
-        XCTAssertEqual(report.sandboxes[0].findings?.count, 6)
+        XCTAssertEqual(report.sandboxes[0].findings?.count, 7)
         XCTAssertNil(report.sandboxes[1].findings)
         XCTAssertTrue(report.sandboxes[1].statsError?.contains("DBX-GUEST-CONTROL-LOST") ?? false)
         XCTAssertTrue(report.sandboxes[2].statsError?.contains("not found") ?? false)

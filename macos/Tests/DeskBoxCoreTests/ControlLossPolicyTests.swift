@@ -24,12 +24,12 @@ final class ControlLossPolicyTests: XCTestCase {
         XCTAssertNil(old.testFaults)
         XCTAssertNil(old.brokerVersion)
         let fixture = try JSONDecoder().decode(SandboxStats.self, from: Data(
-            #"{"activeExecGroups":0,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":3,"childFdsVersion":1,"testFaults":true}"#.utf8))
+            #"{"activeExecGroups":0,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":4,"childFdsVersion":1,"testFaults":true}"#.utf8))
         XCTAssertEqual(fixture.childFdsVersion, 1)
         XCTAssertEqual(fixture.testFaults, true)
-        XCTAssertEqual(fixture.brokerVersion, 3)
+        XCTAssertEqual(fixture.brokerVersion, 4)
         let release = try JSONDecoder().decode(SandboxStats.self, from: Data(
-            #"{"activeExecGroups":0,"brokerVersion":3,"childFdsVersion":1}"#.utf8))
+            #"{"activeExecGroups":0,"brokerVersion":4,"childFdsVersion":1}"#.utf8))
         XCTAssertNil(release.testFaults, "正式资产不上报 testFaults")
     }
 

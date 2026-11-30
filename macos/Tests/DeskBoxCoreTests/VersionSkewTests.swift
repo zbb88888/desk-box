@@ -61,14 +61,14 @@ final class VersionSkewTests: XCTestCase {
 
     func testOldGuestReportsEverythingMissing() throws {
         let findings = GuestCapabilityReport.findings(for: try stats(#"{"activeExecGroups":0}"#))
-        XCTAssertEqual(findings.map(\.id), ["child-fds", "broker-control-plane", "workspace-receiver", "exec-output", "broker-result", "exec-cancel"])
+        XCTAssertEqual(findings.map(\.id), ["child-fds", "broker-control-plane", "workspace-receiver", "exec-output", "broker-result", "broker-partial", "exec-cancel"])
         XCTAssertEqual(findings.filter { $0.severity == .isolation }.count, 3)
         XCTAssertTrue(GuestCapabilityReport.needsAttention(findings))
         XCTAssertTrue(findings.allSatisfy { $0.summary.contains("（M") }, "每条都指向引入修复的里程碑")
     }
 
     func testCurrentGuestHasNoFindings() throws {
-        let current = try stats(#"{"activeExecGroups":0,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":3,"childFdsVersion":1}"#)
+        let current = try stats(#"{"activeExecGroups":0,"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":4,"childFdsVersion":1}"#)
         XCTAssertEqual(GuestCapabilityReport.findings(for: current), [])
         XCTAssertFalse(GuestCapabilityReport.needsAttention([]))
     }
@@ -76,24 +76,34 @@ final class VersionSkewTests: XCTestCase {
     func testIntermediateGuests() throws {
         // M42 的 guest（broker 2，没有 childFds）：控制面经 broker 杀不掉了，但 stdin 仍是控制通道。
         let m42 = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":2}"#)
-        XCTAssertEqual(GuestCapabilityReport.findings(for: m42).map(\.id), ["child-fds", "broker-result"])
+        XCTAssertEqual(GuestCapabilityReport.findings(for: m42).map(\.id), ["child-fds", "broker-result", "broker-partial"])
         // 只缺取消：是功能缺失，不算「需要尽快处理」。
-        let noCancel = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"brokerVersion":3,"childFdsVersion":1}"#)
+        let noCancel = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"brokerVersion":4,"childFdsVersion":1}"#)
         let findings = GuestCapabilityReport.findings(for: noCancel)
         XCTAssertEqual(findings.map(\.id), ["exec-cancel"])
         XCTAssertFalse(GuestCapabilityReport.needsAttention(findings))
     }
 
     func testCapabilitiesOverloadAgreesWithStats() throws {
-        XCTAssertEqual(GuestCapabilityReport.findings(for: GuestCapabilities()).count, 6)
-        XCTAssertEqual(GuestCapabilityReport.findings(for: GuestCapabilities(workspaceSyncVersion: 2, execOutputVersion: 2, execCancelVersion: 1, brokerVersion: 3, childFdsVersion: 1)), [])
+        XCTAssertEqual(GuestCapabilityReport.findings(for: GuestCapabilities()).count, 7)
+        XCTAssertEqual(GuestCapabilityReport.findings(for: GuestCapabilities(workspaceSyncVersion: 2, execOutputVersion: 2, execCancelVersion: 1, brokerVersion: 4, childFdsVersion: 1)), [])
         let s = try stats(#"{"workspaceSyncVersion":2,"brokerVersion":2}"#)
         XCTAssertEqual(GuestCapabilityReport.findings(for: s),
                        GuestCapabilityReport.findings(for: GuestCapabilities(workspaceSyncVersion: 2, brokerVersion: 2)))
     }
 
+    /// M68：broker 3 的 guest（M43–M67 的正式构建）只缺「失败的下载留下空文件」这一项。
+    func testBrokerThreeGuestLacksOnlyThePartialDownloadFix() throws {
+        let m67 = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":3,"childFdsVersion":1}"#)
+        let findings = GuestCapabilityReport.findings(for: m67)
+        XCTAssertEqual(findings.map(\.id), ["broker-partial"])
+        XCTAssertEqual(findings.first?.severity, .reliability)
+        XCTAssertTrue(findings.first?.summary.contains("清空") ?? false)
+        XCTAssertTrue(GuestCapabilityReport.needsAttention(findings))
+    }
+
     func testFaultFixtureIsCalledOut() throws {
-        let fixture = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":3,"childFdsVersion":1,"testFaults":true}"#)
+        let fixture = try stats(#"{"workspaceSyncVersion":2,"execOutputVersion":2,"execCancelVersion":1,"brokerVersion":4,"childFdsVersion":1,"testFaults":true}"#)
         let findings = GuestCapabilityReport.findings(for: fixture)
         XCTAssertEqual(findings.map(\.id), ["test-faults"])
         XCTAssertTrue(GuestCapabilityReport.needsAttention(findings))
