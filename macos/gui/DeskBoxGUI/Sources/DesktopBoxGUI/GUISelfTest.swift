@@ -283,8 +283,21 @@ final class GUISelfTest: @unchecked Sendable {
     @MainActor
     private func clickSheetButton(_ title: String) -> Bool {
         guard let button = sheetButtons().first(where: { $0.title == title }), button.isEnabled else { return false }
-        button.performClick(nil)
+        // M58：不在这里直接 performClick。点击会收起对话框，AppKit 在其中嵌套运行 runloop 做收起动画；
+        // 而自检的流程本身跑在主队列的一个任务里——嵌套的 runloop 不会再服务主队列，动画一旦需要主队列上的
+        // 一步就永远等不到，主线程卡住（满载时抓到过：主线程 55 秒没有响应）。真实的点击来自事件循环，
+        // 不在主队列任务里。这里用 runloop 定时器触发，与真实点击处在同样的位置；调用方随后等结果。
+        let boxed = UncheckedButton(button)
+        let timer = Timer(timeInterval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated { boxed.button.performClick(nil) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
         return true
+    }
+
+    private final class UncheckedButton: @unchecked Sendable {
+        let button: NSButton
+        init(_ button: NSButton) { self.button = button }
     }
 
     /// M55：把一个按键发给挂着的对话框（先按快捷键处理，不行再按普通按键事件）。
@@ -295,7 +308,20 @@ final class GUISelfTest: @unchecked Sendable {
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
                                            context: nil, characters: characters, charactersIgnoringModifiers: characters,
                                            isARepeat: false, keyCode: keyCode) else { return }
-        if !sheet.performKeyEquivalent(with: event) { sheet.sendEvent(event) }
+        // M58：同 clickSheetButton——经 runloop 定时器送达，不在主队列任务里直接调用。
+        let boxed = UncheckedKeyPress(sheet: sheet, event: event)
+        let timer = Timer(timeInterval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                if !boxed.sheet.performKeyEquivalent(with: boxed.event) { boxed.sheet.sendEvent(boxed.event) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private final class UncheckedKeyPress: @unchecked Sendable {
+        let sheet: NSWindow
+        let event: NSEvent
+        init(sheet: NSWindow, event: NSEvent) { self.sheet = sheet; self.event = event }
     }
 
     /// M54：确认对话框开着的时候 ⌘Q——App 要能退出，而且**不能**顺手执行那个待确认的操作。
@@ -313,6 +339,19 @@ final class GUISelfTest: @unchecked Sendable {
         step("confirm-dialog-on-screen", true)
         let titles = sheetButtons().map(\.title)
         step("confirm-dialog-buttons", titles.contains("移除") && titles.contains("取消"), titles.joined(separator: ","))
+
+        // M58：背靠背——收起一个确认之后**立刻**登记下一个。上一个对话框的收起回调会晚到；
+        // 它不能把下一个确认取消掉（此前会：确认完 Stop 马上点 Rm，Rm 的确认框一闪而过）。
+        let second = "5E1F7E57-0000-4000-8000-000000000002"
+        guard clickSheetButton("取消") else { return step("confirm-back-to-back", false, "没有点到「取消」") }
+        // 点击经 runloop 送达：等第一个确认被取消掉，再在同一拍里登记第二个。
+        guard await waitUntil(5, { viewModel.pendingConfirmation == nil }) else { return step("confirm-back-to-back", false, "「取消」没有生效") }
+        viewModel.request(.rm, sandboxId: second, daemonManager: daemonManager)
+        try? await Task.sleep(for: .milliseconds(2500))
+        guard viewModel.pendingConfirmation?.target == .sandbox(action: .rm, sandboxId: second), !sheetButtons().isEmpty else {
+            return step("confirm-back-to-back", false, "第二个确认没有留住：pending=\(String(describing: viewModel.pendingConfirmation?.id)) 对话框按钮=\(sheetButtons().map(\.title))")
+        }
+        step("confirm-back-to-back", true)
 
         // M55：键盘。回车不能是「移除」（不可撤销的操作不该是默认按钮）；Esc 取消。
         func keys(_ title: String) -> String {

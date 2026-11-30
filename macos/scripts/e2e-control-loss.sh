@@ -147,4 +147,21 @@ x 8 'echo fresh-ok'
 [ "$RC" = 0 ] && [ "$(cat "$O")" = fresh-ok ] && pass "L7 daemon 不受影响：之后新建的沙箱正常工作" || fail "L7 新沙箱 rc=$RC err=[$(cat "$E")]"
 "$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
 [ "$("$BIN" ps --daemon-sock "$SOCK" 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "L7 没有遗留沙箱" || fail "L7 遗留：$("$BIN" ps --daemon-sock "$SOCK" 2>&1 | head -3)"
+
+# ---------- L8（M58）：应答与连接关闭同时到达 ----------
+# guest 发出应答后立刻退出。等待循环是「看应答 → 看连接」两步；两步之间两者一起到的话，此前会把
+# 这条已经收到应答的请求报成 DBX-GUEST-CONTROL-LOST。正常情况下这个间隔极短（机器满载时才偶尔撞上），
+# 这里用 DBX_TEST_WAITER_GAP_MS 把它拉长到 400ms，让它必然发生。
+MAIN_SOCK="$SOCK"; SOCK="$E2E_WORK/d2.sock"
+DBX_TEST_WAITER_GAP_MS=400 e2e_start_daemon "$SOCK" "$E2E_WORK/daemon2.log" || die "第二个 daemon 未就绪"
+run_sandbox "$FAULT_MANIFEST"
+x 8 'touch /workspace/.dbx-test-die-idle; echo armed'
+[ "$RC" = 0 ] && [ "$(cat "$O")" = armed ] && pass "L8 guest 应答后立刻退出：已收到的应答照常交给调用方（exit 0，输出完整）" \
+  || fail "L8 应答被丢弃：rc=$RC out=[$(cat "$O")] err=[$(head -c 200 "$E")]"
+wait_failed "$ID" 3000 && pass "L8 之后这台沙箱照常被标为 failed（${WAITED_MS}ms）" || fail "L8 沙箱状态 $(state_of "$ID")"
+x 8 'echo should-not-run'
+[ "$RC" != 0 ] && grep -q 'DBX-GUEST-CONTROL-LOST' "$E" && pass "L8 下一条请求仍然以 DBX-GUEST-CONTROL-LOST 失败（没有因此漏报）" || fail "L8 下一条 rc=$RC err=[$(head -c 200 "$E")]"
+"$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
+"$BIN" shutdown --daemon-sock "$SOCK" >/dev/null 2>&1
+SOCK="$MAIN_SOCK"
 e2e_finish

@@ -42,7 +42,7 @@ final class VersionSkewTests: XCTestCase {
         XCTAssertTrue(all[0].contains("100% CPU"), "严重的里面新的在前：\(all)")
         // 只缺不严重的：照常列出，新的在前。
         let minor = BuildRevision.headlineFixes(daemonRevision: 55)
-        XCTAssertEqual(minor.first.map { $0.contains("guest 内存") }, true, "\(minor)")
+        XCTAssertEqual(minor.first, BuildRevision.notableDaemonFixes.last { !$0.severe }?.summary, "\(minor)")
         XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: BuildRevision.current), [])
         XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: nil, limit: 1).count, 1)
     }

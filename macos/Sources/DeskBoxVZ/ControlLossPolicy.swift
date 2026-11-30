@@ -16,6 +16,15 @@ public enum ControlLossPolicy {
         failedSocketIsCurrent && state == .running
     }
 
+    /// M58：等待应答的一方该不该因为「控制连接没了」而失败。
+    ///
+    /// guest 可以在发出应答之后立刻死掉（应答与连接关闭几乎同时到达）。等待循环是「看应答 → 看连接」两步，
+    /// 两步之间应答和关闭可能一起到——此前第二步只看连接，于是把一条**已经收到应答**的请求报成了
+    /// 「沙箱失去响应」，应答被丢弃。应答已经到了就不算失败：下一轮循环会把它取走。
+    public static func shouldFailWaiter(controlLost: String?, resultAlreadyArrived: Bool) -> Bool {
+        controlLost != nil && !resultAlreadyArrived
+    }
+
     public static func message(waitingFor op: String, detail: String) -> String {
         "\(code): \(op) 无法完成——guest 关闭了控制连接（\(detail)），guest 里的控制进程已退出或崩溃，"
             + "这台沙箱不会再响应。用 rm 移除后重新创建。"

@@ -808,12 +808,23 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         return assembler.finish(response)
     }
 
+    private static let testWaiterGapMillis: Int? = {
+        guard let raw = ProcessInfo.processInfo.environment["DBX_TEST_WAITER_GAP_MS"], let value = Int(raw), value > 0 else { return nil }
+        return min(value, 2000)
+    }()
+
     /// M43：等待 guest 应答的循环每一轮都调用。当前控制连接已被 guest 一侧关闭时，
     /// 把沙箱标为 failed 并抛出带原因码的错误。
-    private func failIfControlLost(_ handle: SandboxHandle, waitingFor op: String) async throws {
+    /// - Parameter arrived: （M58）在同一次队列访问里再看一眼「等的东西是不是已经到了」。
+    private func failIfControlLost(_ handle: SandboxHandle, waitingFor op: String,
+                                   unless arrived: @escaping @Sendable (Record) -> Bool = { _ in false }) async throws {
+        // 仅用于测试：把「看应答」与「看连接」两步之间的间隔拉长，让「应答与连接关闭同时到达」必然落在间隔里。
+        // 只是一个延时，不改变任何判断；正常运行时环境变量不存在。
+        if let gap = Self.testWaiterGapMillis { try? await Task.sleep(for: .milliseconds(gap)) }
         try await onQueue {
             let record = try self.require(handle)
-            guard let reason = record.controlLost else { return }
+            guard ControlLossPolicy.shouldFailWaiter(controlLost: record.controlLost, resultAlreadyArrived: arrived(record)),
+                  let reason = record.controlLost else { return }
             record.execInFlight = false
             if record.lifecycle.state == .running {
                 record.lifecycle.forceFail(reason: .bootstrapProofMismatch)
@@ -903,7 +914,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
             }
             if let response { return response }
             // M43：guest 的控制进程没了就不会再有应答——立刻失败，不等到超时。
-            try await self.failIfControlLost(handle, waitingFor: "exec")
+            try await self.failIfControlLost(handle, waitingFor: "exec") { record in
+                record.lastDecodedExecResponse != nil && record.lastExecResponse?.requestID == record.pendingExecRequestID
+            }
             if Date() >= deadline {
                 _ = try? await onQueue { (try? self.require(handle))?.execInFlight = false }
                 throw SandboxFailure(.bootstrapProofMismatch,
@@ -939,7 +952,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 return decoded
             }
             if let stats { return stats }
-            try await self.failIfControlLost(handle, waitingFor: "stats")
+            try await self.failIfControlLost(handle, waitingFor: "stats") { record in
+                record.lastDecodedStats != nil && record.lastStatsFrame?.requestID == record.pendingStatsRequestID
+            }
             if Date() >= deadline {
                 throw SandboxFailure(.bootstrapProofMismatch, "stats response timeout")
             }
@@ -1001,7 +1016,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 return true
             }
             if opened { break }
-            try await self.failIfControlLost(handle, waitingFor: "ptyOpen")
+            try await self.failIfControlLost(handle, waitingFor: "ptyOpen") { record in
+                record.ptyEvents.contains { $0.type == .opened && $0.ptyId == 0 }
+            }
             if Date() >= deadline { throw SandboxFailure(.bootstrapProofMismatch, "ptyOpen timeout") }
             try await Task.sleep(for: .milliseconds(40))
         }
@@ -1093,7 +1110,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 return PtyPollResult(output: output, running: true, exitCode: nil, signal: nil)
             }
             // M44：guest 的控制进程没了，终端不会再有输出——此前轮询会一直返回「还在运行、没有输出」。
-            try await self.failIfControlLost(handle, waitingFor: "pty")
+            try await self.failIfControlLost(handle, waitingFor: "pty") { record in
+                record.ptyEvents.contains { $0.ptyId == 0 }
+            }
             if Date() >= deadline {
                 return PtyPollResult(output: output, running: true, exitCode: nil, signal: nil)
             }
@@ -1266,7 +1285,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 }
                 return ack
             }
-            try await self.failIfControlLost(handle, waitingFor: "workspace sync")
+            try await self.failIfControlLost(handle, waitingFor: "workspace sync") { record in
+                record.wsAcks.contains { $0.wsId == snapshot.wsId }
+            }
             if Date() >= deadline { throw SandboxFailure(.bootstrapProofMismatch, "workspace sync timeout") }
             try await Task.sleep(for: .milliseconds(40))
         }

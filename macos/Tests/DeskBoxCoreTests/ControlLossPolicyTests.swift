@@ -40,4 +40,13 @@ final class ControlLossPolicyTests: XCTestCase {
         XCTAssertTrue(message.contains("guest control socket closed"), message)
         XCTAssertTrue(message.contains("rm"), message)
     }
+
+    /// M58：应答已经到了就不算失败（guest 应答之后立刻退出）。
+    func testWaiterDoesNotFailWhenTheResultAlreadyArrived() {
+        XCTAssertFalse(ControlLossPolicy.shouldFailWaiter(controlLost: nil, resultAlreadyArrived: false))
+        XCTAssertFalse(ControlLossPolicy.shouldFailWaiter(controlLost: nil, resultAlreadyArrived: true))
+        XCTAssertTrue(ControlLossPolicy.shouldFailWaiter(controlLost: "socket closed", resultAlreadyArrived: false))
+        XCTAssertFalse(ControlLossPolicy.shouldFailWaiter(controlLost: "socket closed", resultAlreadyArrived: true),
+                       "连接没了，但应答已经收到：让等待方取走应答")
+    }
 }

@@ -234,6 +234,29 @@ python3 "$EVPY" build "$AUD" "$SCRATCH/ev-built.json" >/dev/null 2>&1
 [ "$(python3 -c "import json,sys;print('|'.join(json.load(open(sys.argv[1]))['suites'][0]['failures']))" "$SCRATCH/ev-built.json" 2>/dev/null)" = "G1 第一条失败|G2 第二条失败" ] \
   && pass "证据：失败的断言逐条记录（failures）" || fail "证据：failures 字段缺失：$(head -c 300 "$SCRATCH/ev-built.json" 2>/dev/null)"
 
+# C12（M58）：e2e-soak.sh——失败的那一轮留下现场，工作目录与空转进程不留。
+SOAKD="$SCRATCH/soak"; mkdir -p "$SOAKD"
+cat > "$SOAKD/fake-fail.sh" <<'FAKE'
+#!/usr/bin/env bash
+W=$(mktemp -d /tmp/dbx-st-soakwork.XXXXXX); echo evidence > "$W/report.json"; dd if=/dev/zero of="$W/disk.img" bs=1k count=8 2>/dev/null
+echo "[fake] FAIL: 故意失败"; echo "[fake] 结果：PASS=1 FAIL=1 SKIP=0"; echo "[fake] E2E_KEEP=1：保留 $W" >&2; exit 1
+FAKE
+cat > "$SOAKD/fake-ok.sh" <<'FAKE'
+#!/usr/bin/env bash
+W=$(mktemp -d /tmp/dbx-st-soakwork.XXXXXX); echo "[fake] 结果：PASS=2 FAIL=0 SKIP=0"; echo "[fake] E2E_KEEP=1：保留 $W" >&2; exit 0
+FAKE
+chmod +x "$SOAKD"/fake-*.sh
+SOAK_KEEP_DIR="$SOAKD/keep" "$ROOT/scripts/e2e-soak.sh" "$SOAKD/fake-fail.sh" 3 >"$SOAKD/fail.out" 2>&1 && SRC=0 || SRC=$?
+[ "$SRC" = 1 ] && [ -f "$SOAKD/keep/run-1/output.txt" ] && [ -f "$SOAKD/keep/run-1/work/report.json" ] && [ ! -e "$SOAKD/keep/run-2" ] \
+  && pass "soak：失败即停（退出码 1），输出与工作目录里的小文件留在 run-1/" || fail "soak 失败场景：rc=$SRC $(cat "$SOAKD/fail.out" | tail -3)"
+[ ! -e "$SOAKD/keep/run-1/work/disk.img" ] && pass "soak：磁盘镜像之类的大件不复制" || fail "soak：复制了 disk.img"
+SOAK_KEEP_DIR="$SOAKD/keep-ok" "$ROOT/scripts/e2e-soak.sh" "$SOAKD/fake-ok.sh" 3 >"$SOAKD/ok.out" 2>&1 && SRC=0 || SRC=$?
+[ "$SRC" = 0 ] && [ ! -e "$SOAKD/keep-ok" ] && grep -q '通过 3，失败 0' "$SOAKD/ok.out" && pass "soak：全部通过时退出码 0，什么都不留" || fail "soak 通过场景：rc=$SRC $(tail -2 "$SOAKD/ok.out")"
+sleep 0.5
+[ -z "$(ls -d /tmp/dbx-st-soakwork.* /tmp/dbx-soak.* 2>/dev/null)" ] && pass "soak：套件工作目录与自己的临时目录都已清理" || { fail "soak 残留：$(ls -d /tmp/dbx-st-soakwork.* /tmp/dbx-soak.* 2>/dev/null | tr '\n' ' ')"; rm -rf /tmp/dbx-st-soakwork.* /tmp/dbx-soak.*; }
+[ -z "$(pgrep -f 'e2e-soak.sh' 2>/dev/null)" ] && pass "soak：空转进程已回收" || fail "soak：仍有进程 $(pgrep -fl 'e2e-soak.sh' | head -2)"
+"$ROOT/scripts/e2e-soak.sh" >/dev/null 2>&1; [ $? = 2 ] && pass "soak：缺参数时退出码 2" || fail "soak 用法错误的退出码不对"
+
 LEFT=$(ls -d /tmp/dbx-st-* 2>/dev/null | tr '\n' ' ')
 [ -z "$LEFT" ] && pass "无 /tmp/dbx-st-* 残留" || { fail "残留：$LEFT"; rm -rf /tmp/dbx-st-*; }
 

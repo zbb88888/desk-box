@@ -437,6 +437,7 @@ for s in json.load(open(sys.argv[1])).get("flow", []):
 PY
 step_ok confirm-dialog-on-screen && step_ok confirm-dialog-buttons && [ "$(field "$R11" sheetAttachedBeforeQuit)" = True ] \
   && pass "G14 对照：发 ⌘Q 时「移除沙箱」的确认对话框开着（按钮：$(step_detail confirm-dialog-buttons)）" || fail "G14 场景无效：$(tr '\n' '|' < "$E2E_WORK/flow.out" | cut -c1-200) sheet=$(field "$R11" sheetAttachedBeforeQuit)"
+step_ok confirm-back-to-back && pass "G14 收起一个确认后立刻登记下一个：第二个确认留得住（上一个对话框晚到的收起回调不会取消它）" || fail "G14 背靠背确认：$(step_detail confirm-back-to-back)"
 step_ok confirm-return-is-not-destructive && pass "G14 回车不是「移除」（$(step_detail confirm-return-is-not-destructive)）" || fail "G14 回车会执行不可撤销的操作：$(step_detail confirm-return-is-not-destructive)"
 step_ok confirm-escape-cancels && pass "G14 Esc 取消对话框（按回车之后：$(step_detail confirm-return-pressed)）" || fail "G14 Esc：$(step_detail confirm-escape-cancels)"
 assert_quit "G14 确认对话框开着时的 ⌘Q" "$R11"

@@ -55,8 +55,11 @@ struct DockerMainView: View {
         .frame(minWidth: 900, minHeight: 520)
         // M53：不可撤销的操作先确认。
         .alert(viewModel.pendingConfirmation?.title ?? "",
-               isPresented: Binding(get: { viewModel.pendingConfirmation != nil },
-                                    set: { if !$0 { viewModel.cancelPending() } }),
+               // M58：setter 什么都不做。对话框的每一种收起方式都已经有明确的处理——两个按钮各自的动作
+               //（Esc 走「取消」按钮）、退出时的 dismissSheetsRequest。此前 setter 在「被收起」时一律取消，
+               // 而上一个对话框的收起回调可能晚到（机器忙时），把**下一个**刚登记的确认取消掉：
+               // 确认完 Stop 马上点 Rm，Rm 的确认框一闪而过或根本不出现。
+               isPresented: Binding(get: { viewModel.pendingConfirmation != nil }, set: { _ in }),
                presenting: viewModel.pendingConfirmation) { prompt in
             Button(prompt.confirmLabel, role: .destructive) { viewModel.confirmPending(daemonManager: daemonManager) }
             Button("取消", role: .cancel) { viewModel.cancelPending() }
