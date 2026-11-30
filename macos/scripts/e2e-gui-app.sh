@@ -242,6 +242,28 @@ if [ -f "$GUEST_DIR/vmlinuz-virt-gpu" ] && [ -f "$GUEST_DIR/root-disk.raw" ]; th
   assert_quit "G7 Display sheet 打开且 guest 画面聚焦时的 ⌘Q" "$R4"
   [ -z "$(new_display_disks)" ] && pass "G7 退出后会话私盘已清除" || fail "G7 会话私盘残留：$(new_display_disks | tr '\n' ' ')"
   [ -f "$DBX_SUPPORT_ROOT/display-console.log" ] && pass "G7 display console 日志写在隔离目录" || fail "G7 display console 日志不在隔离目录"
+
+  # ---- G16（M62）：Display sheet 不响应收起广播 → 第 3 级强制退出，会话私盘仍然要清掉 ----
+  # 第 3 级不经过 applicationShouldTerminate；清理靠它自己补发的 willTerminate 通知。
+  R13="$E2E_WORK/report-13.json"
+  vm_procs() { ps -axo command 2>/dev/null | grep -c '[c]om.apple.Virtualization.VirtualMachine' || true; }
+  VMP_BEFORE=$(vm_procs)
+  launch_gui "$R13" 12 NO display-stuck
+  GUI13=$GUI_PID
+  DISK_SEEN=0
+  for _ in $(seq 1 80); do [ -n "$(new_display_disks)" ] && { DISK_SEEN=1; break; }; kill -0 "$GUI13" 2>/dev/null || break; sleep 0.1; done
+  [ "$DISK_SEEN" = 1 ] && pass "G16 对照：Display 启动后会话私盘出现" || fail "G16 Display 没有启动（没有出现会话私盘）"
+  wait_gui_exit "$GUI13" 30
+  [ -s "$R13" ] || fail "G16 自检报告未生成：$(head -c 300 "$R13.stdout" 2>/dev/null)"
+  [ "$(field "$R13" displayVMRunning)" = True ] && [ "$(field "$R13" sheetAttachedBeforeQuit)" = True ] \
+    && pass "G16 对照：发 ⌘Q 时 Display sheet 开着、display VM 在跑，而且 sheet 不响应收起广播" || fail "G16 场景无效：vm=$(field "$R13" displayVMState) sheet=$(field "$R13" sheetAttachedBeforeQuit)"
+  HOW=$(cat "$R13.terminated" 2>/dev/null); LEVEL=$(cat "$R13.quitlevel" 2>/dev/null)
+  [ "$GUI_RC" = 0 ] && [ "$HOW" = forced ] && [ "$LEVEL" = 3 ] && pass "G16 App 经第 3 级强制退出（rc=0）" || fail "G16 rc=$GUI_RC 退出方式=${HOW:-none} level=${LEVEL:-?} phase=$(field "$R13" phase)"
+  [ -z "$(new_display_disks)" ] && pass "G16 强制退出之后会话私盘同样被清除" || fail "G16 会话私盘残留：$(new_display_disks | tr '\n' ' ')"   # 残留由 e2e_extra_cleanup 删除并记为 LEAK
+  sleep 1
+  VMP_OK=0; for _ in $(seq 1 40); do [ "$(vm_procs)" -le "$VMP_BEFORE" ] && { VMP_OK=1; break; }; sleep 0.2; done
+  [ "$VMP_OK" = 1 ] && pass "G16 display VM 的宿主进程随 App 一起退出（没有留下孤儿 VM）" || fail "G16 VM 进程数 $(vm_procs)，启动前 $VMP_BEFORE"
+  [ -z "$(pgrep -f "$GUI_BIN" 2>/dev/null)" ] && pass "G16 没有遗留 GUI 进程" || fail "G16 遗留 GUI 进程：$(pgrep -fl "$GUI_BIN" | head -2)"
 else
   skip "G7 Display：缺少 vmlinuz-virt-gpu / root-disk.raw（先 build guest）"
 fi

@@ -62,6 +62,7 @@
 | M59 ◐ | 其余 24 个套件满载循环（47/48）；报错里的「console 结尾」因 CRLF 切行错误一直是开头（已修）；resume 偶发超时重现 1 次，仍未查清（排查中屏幕锁定） | INV-08 | S | 部分完成。见 `m59-soak-all-suites-and-console-tail.md` |
 | M60 ✅ | 补验证：引导超时报错的 console 结尾（slowboot 夹具，真机）；终端关闭 / 打开顺序的单元测试 | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m60-console-tail-on-real-guest-and-pty-order-test.md` |
 | M61 ✅ | 验证 AppQuit 的兜底：sheet 不响应收起广播时 ⌘Q 仍能退出（走到第 3 级；第 2 级对 SwiftUI sheet 不起作用） | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m61-quit-fallback-levels-verified.md` |
+| M62 ✅ | 强制退出（第 3 级）时 Display 会话的私盘与 VM 同样被清理 | INV-08 | S | 已完成（锁屏下，全量回归不完整）。见 `m62-forced-quit-cleans-display-session.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

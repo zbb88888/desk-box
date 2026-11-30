@@ -43,7 +43,9 @@ final class GUISelfTest: @unchecked Sendable {
     private var scenario: String { ProcessInfo.processInfo.environment["DBX_GUI_SELFTEST_SCENARIO"] ?? "" }
     /// M61：`sheet-stuck`——模拟一个「忘了响应收起广播」的 sheet（退出的第 1 级失效），
     /// 用来验证 AppQuit 的第 2 / 3 级兜底。主界面收到收起广播时据此装作没听见。
-    var simulatesStuckSheet: Bool { scenario == "sheet-stuck" }
+    /// M62：`display-stuck`——同样的事，但卡住的是 Display sheet（里面有一台在跑的 VM 和一块会话私盘）。
+    var simulatesStuckSheet: Bool { scenario == "sheet-stuck" || scenario == "display-stuck" }
+    private var isDisplayScenario: Bool { scenario == "display" || scenario == "display-stuck" }
     private var displayFacts: [String: Any] = [:]
     private var lateFacts: [String: Any] = [:]
 
@@ -110,9 +112,9 @@ final class GUISelfTest: @unchecked Sendable {
             scheduleModalQuitCheck(started: Date(), minimum: seconds)
             return
         }
-        if scenario == "display" || scenario == "sheet" || scenario == "sheet-stuck" {
+        if isDisplayScenario || scenario == "sheet" || scenario == "sheet-stuck" {
             // 等主窗口就绪后打开对应的 sheet；到点再发退出请求。
-            let name = scenario == "display" ? Self.openDisplayRequest : Self.openSettingsRequest
+            let name = isDisplayScenario ? Self.openDisplayRequest : Self.openSettingsRequest
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 NotificationCenter.default.post(name: name, object: nil)
             }
@@ -142,7 +144,7 @@ final class GUISelfTest: @unchecked Sendable {
         guard !quitFired else { return }
         quitFired = true
         var target: NSWindow? = nil
-        if scenario == "display" { target = focusDisplayView() }
+        if isDisplayScenario { target = focusDisplayView() }
         if scenario == "sheet" || scenario == "sheet-stuck" || scenario == "confirm" { target = NSApp.windows.first { $0.sheetParent != nil } }
         let sheetOpen = AppQuit.anySheetAttached
         writeReport(extra: ["phase": "before-cmd-q", "sheetAttachedBeforeQuit": sheetOpen, "quitVia": quitVia,
