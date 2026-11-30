@@ -146,6 +146,9 @@ for entry in "${SUITES[@]}"; do
     ENV_SKIPS=$((ENV_SKIPS + n_env))
     sed 's/^/        未验证（环境） /' "$AUDIT/$name.envskip"
   fi
+  # M66：记下这一轮**通过了哪些断言**（规范化后的标签）。有了它，下一次不完整的运行就能和上一次完整的运行
+  # 逐条对比，找出「上次通过、这次既没通过也没被记为跳过」的断言——作者忘了写 skip 的那些。
+  grep -a ' PASS: ' "$AUDIT/$name.out" | sed -E 's/^\[[^]]*\] PASS: //' > "$AUDIT/$name.passed" || true
   num() { printf '%s' "$result" | sed -n "s/.*$1=\([0-9]*\).*/\1/p"; }
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$script" "$invs" "$rc" \
     "$(num PASS || true)" "$(num FAIL || true)" "$(num SKIP || true)" "$secs" \

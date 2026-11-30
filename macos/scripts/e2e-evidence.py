@@ -132,6 +132,42 @@ def read_lines(path):
         return []
 
 
+def normalize_label(text):
+    """把一条断言的标签规范化成可以跨运行比较的形式：去掉括号里的补充说明、把数字和十六进制串抹平。
+
+    例：「L1 控制进程退出后 132ms，ps 显示 failed（期间没有发任何请求）」→「L# 控制进程退出后 #ms，ps 显示 failed」
+    """
+    import re
+    for opener in ("（", "("):
+        index = text.find(opener)
+        if index > 0:
+            text = text[:index]
+    text = re.sub(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", "<id>", text)
+    text = re.sub(r"\b[0-9a-f]{12,}\b", "<hex>", text)
+    text = re.sub(r"[0-9]+", "#", text)
+    return " ".join(text.split())[:160]
+
+
+def silently_unexecuted(latest, reference):
+    """M66：`reference`（上一份完整证据）里通过、`latest` 里既没有通过也没有出现在任何跳过记录里的断言。
+
+    两份证据都要有 `passed` 字段（M66 起才有）；任何一份没有，这个套件就无从比较，不出现在结果里。
+    跳过记录的文字通常是概括性的（一条跳过对应好几条断言），这里只用「标签规范化后完全相同」来抵消。
+    """
+    result = {}
+    for suite in latest["suites"]:
+        old = next((s for s in reference["suites"] if s["name"] == suite["name"]), None)
+        if old is None or "passed" not in old or "passed" not in suite:
+            continue
+        accounted = set(suite["passed"])
+        for key in ("lockSkipped", "envSkipped", "notApplicable", "failures"):
+            accounted.update(normalize_label(x) for x in suite.get(key, []))
+        missing = [label for label in old["passed"] if label not in accounted]
+        if missing:
+            result[suite["name"]] = missing
+    return result
+
+
 def build(audit_dir, out_path):
     meta = {}
     for line in read_lines(audit_dir + "/meta.tsv"):
@@ -147,6 +183,7 @@ def build(audit_dir, out_path):
             "lockSkipped": read_lines("%s/%s.locked" % (audit_dir, name)),
             "envSkipped": read_lines("%s/%s.envskip" % (audit_dir, name)),
             "failures": read_lines("%s/%s.failures" % (audit_dir, name)),
+            "passed": sorted(set(normalize_label(x) for x in read_lines("%s/%s.passed" % (audit_dir, name)))),
             "notApplicable": read_lines("%s/%s.na" % (audit_dir, name)),
         })
     hygiene = {}
@@ -298,6 +335,9 @@ def debt(evidence_dir, repo):
                          "unverifiedRuns": skipped_runs})
     return {"latest": {"commit": latest["commit"], "generatedAtUtc": latest["generatedAtUtc"], "file": latest["_file"]},
             "rows": rows, "incompleteStreak": streak,
+            "silent": silently_unexecuted(latest, last_complete) if last_complete is not None and last_complete is not latest else {},
+            "silentComparable": last_complete is not None and any("passed" in s for s in last_complete["suites"])
+                                and any("passed" in s for s in latest["suites"]),
             "lastComplete": {"commit": last_complete["commit"], "generatedAtUtc": last_complete["generatedAtUtc"]} if last_complete else None}
 
 
@@ -316,6 +356,15 @@ def render_debt(result, markdown=False):
         last = result["lastComplete"]
         lines.append("已连续 %d 份证据不完整；上一份完整通过的证据：%s。" % (
             result["incompleteStreak"], "commit %s（%s）" % (last["commit"], last["generatedAtUtc"]) if last else "没有"))
+    silent = result.get("silent", {})
+    if silent:
+        total = sum(len(v) for v in silent.values())
+        lines.append("另有 %d 条断言在上一份完整证据里通过、这一次**既没有通过也没有被记为跳过**（没有执行到）：" % total)
+        for name in sorted(silent):
+            shown = silent[name][:6]
+            lines.append("  - %s（%d 条）：%s%s" % (name, len(silent[name]), "；".join(shown), " …" if len(silent[name]) > len(shown) else ""))
+    elif result["incompleteStreak"] > 0 and not result.get("silentComparable"):
+        lines.append("（无法逐条对比「没有执行到的断言」：上一份完整证据是 M66 之前生成的，没有记录通过了哪些断言。）")
     if not rows:
         return "\n".join(lines)
     lines.append("")

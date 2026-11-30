@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M66 没有执行到的断言](design/m66-silently-unexecuted-assertions.md)：证据文件记录通过了哪些断言，据此找出「没执行、也没记跳过」的检查。
 - [M65 验证欠账](design/m65-verification-debt.md)：把历次 E2E 证据连起来读——每条没有被验证的断言上一次被验证是哪个 commit，哪些从未被验证。
 - [M64 resume 后不握手的处理](design/m64-resume-without-handshake-marks-failed.md)：沙箱标为 failed 并可 Restart，不再永远停在 resuming（真机路径待解锁后验证）。
 - [M63 重建候选 guest](design/m63-candidate-rebuilt-from-current-source.md)：候选按当前源码重建（未安装）；构建脚本的相对路径陷阱已修。

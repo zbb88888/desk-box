@@ -92,6 +92,9 @@ mv "$SNAP.bak" "$SNAP"
 e2e_resume "$SOCK" "$ID"
 if [ "$RESUME_OUTCOME" = ok ]; then
   wait_vm_procs "$VM_RUNNING" && pass "M57 resume 之后 VM 进程回来了（$VM_RUNNING）" || fail "M57 resume 之后 VM 进程数 $(vm_procs)，期望 $VM_RUNNING"
+elif [ "$RESUME_OUTCOME" = locked ]; then
+  # M66：此前锁屏时这一项既不执行也不记跳过——「未验证」的清单里看不到它。
+  skip_locked "M57 resume 之后 VM 进程回来了"
 fi
 if [ "$RESUME_OUTCOME" = locked ]; then
   # 锁屏：VZ 拒绝 restore。能验证的是「失败得明确、不丢状态」（已由 e2e_resume 断言）。

@@ -287,6 +287,32 @@ python3 "$EVPY" debt --markdown "$DEBT/ev" "$DEBT/repo" | grep -q '^| B 新断�
 mkdebt "$DEBT/ev/e2e-4.json" 2026-01-04T00:00:00Z "$C2" '[]'
 python3 "$EVPY" debt "$DEBT/ev" "$DEBT/repo" | grep -q "0 条断言没有被验证" && pass "欠账：最新一份完整通过时没有欠账" || fail "欠账：完整通过后仍有欠账"
 
+# C14（M66）：上一份完整证据里通过、这一次既没通过也没被记为跳过的断言（作者忘了写 skip 的那些）。
+SIL="$SCRATCH/silent"; mkdir -p "$SIL/ev" "$SIL/audit"
+[ "$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts'); import importlib.util as u; s=u.spec_from_file_location('ev', '$EVPY'); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.normalize_label('L1 控制进程退出后 132ms，ps 显示 failed（期间没有发任何请求）'))")" = "L# 控制进程退出后 #ms，ps 显示 failed" ] \
+  && pass "静默未执行：标签规范化（去掉括号说明、抹平数字）" || fail "静默未执行：标签规范化结果不对"
+mksil() { # <文件> <时间> <passed JSON> <lockSkipped JSON>
+  python3 - "$@" <<'PY'
+import json, sys
+path, when, passed, skipped = sys.argv[1:5]
+json.dump({"schema": "deskbox-e2e-evidence/v1", "generatedAtUtc": when, "commit": "abc1234", "host": {}, "hygiene": {},
+           "suites": [{"name": "demo", "script": "e2e-demo.sh", "invariants": ["INV-08"], "exitCode": 0, "pass": 3, "fail": 0,
+                       "skip": 0, "seconds": 1, "passed": json.loads(passed), "lockSkipped": json.loads(skipped),
+                       "envSkipped": [], "notApplicable": []}]}, open(path, "w"), ensure_ascii=False)
+PY
+}
+mksil "$SIL/ev/e2e-1.json" 2026-02-01T00:00:00Z '["A 启动","B 恢复后数据仍在","C 恢复后进程数回来了"]' '[]'
+mksil "$SIL/ev/e2e-2.json" 2026-02-02T00:00:00Z '["A 启动"]' '["B 恢复后数据仍在"]'
+python3 "$EVPY" debt "$SIL/ev" "$SIL" > "$SIL/out.txt" 2>&1
+grep -q '另有 1 条断言在上一份完整证据里通过' "$SIL/out.txt" && grep -q 'demo（1 条）：C 恢复后进程数回来了' "$SIL/out.txt" \
+  && pass "静默未执行：找出上次通过、这次既没通过也没记跳过的那一条" || fail "静默未执行：$(cat "$SIL/out.txt" | head -5)"
+! grep -q 'B 恢复后数据仍在；\|：B 恢复后数据仍在' "$SIL/out.txt" && pass "静默未执行：被明确记为跳过的不重复算" || fail "静默未执行：把已记跳过的也算进去了"
+printf 'demo\te2e-demo.sh\tINV-08\t0\t2\t0\t0\t1\n' > "$SIL/audit/suites.tsv"; printf 'commit\tabc1234\n' > "$SIL/audit/meta.tsv"
+printf 'X1 用时 12ms（细节）\nX1 用时 99ms（别的细节）\nY 完成\n' > "$SIL/audit/demo.passed"
+python3 "$EVPY" build "$SIL/audit" "$SIL/built.json" >/dev/null 2>&1
+[ "$(python3 -c "import json,sys;print('|'.join(json.load(open(sys.argv[1]))['suites'][0]['passed']))" "$SIL/built.json" 2>/dev/null)" = "X# 用时 #ms|Y 完成" ] \
+  && pass "静默未执行：build 记录规范化、去重后的通过列表" || fail "静默未执行：passed 字段不对：$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['suites'][0].get('passed'))" "$SIL/built.json" 2>&1)"
+
 LEFT=$(ls -d /tmp/dbx-st-* 2>/dev/null | tr '\n' ' ')
 [ -z "$LEFT" ] && pass "无 /tmp/dbx-st-* 残留" || { fail "残留：$LEFT"; rm -rf /tmp/dbx-st-*; }
 
