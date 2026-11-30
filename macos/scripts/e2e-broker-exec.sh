@@ -191,7 +191,8 @@ C
       # M68：成功的下载替换已有文件（内容完整），不留临时文件；404 不动已有文件。
       # 此时 inbound/index.html 是上面成功下载的那份（属主是 workload，内容可改）。
       x 25 'printf "old\n" > /workspace/inbound/index.html; brokerreq https://example.com/ || exit 9; wc -c < /workspace/inbound/index.html; ls -a /workspace/inbound | tr "\n" " "'
-      [ "$RC" = 0 ] && [ "$(sed -n 1p "$O" | tr -d ' ')" = "$HOST_BYTES" ] && ! tail -1 "$O" | grep -q '\.dbx-part-' \
+      # 新版 brokerreq 客户端会先打印一行 "saved …"：取第一行纯数字（wc 的输出）。
+      [ "$RC" = 0 ] && [ "$(grep -E '^ *[0-9]+ *$' "$O" | sed -n 1p | tr -d ' ')" = "$HOST_BYTES" ] && ! tail -1 "$O" | grep -q '\.dbx-part-' \
         && pass "B6 成功的下载完整替换已有的同名文件（$HOST_BYTES 字节），不留临时文件" || fail "B6 替换：rc=$RC out=[$(tr '\n' '|' < "$O")]"
       # https://example.com/index.html 返回 404，而它的落点正是刚下载好的 inbound/index.html。
       x 25 'brokerreq https://example.com/index.html; echo "rc=$?"; wc -c < /workspace/inbound/index.html'

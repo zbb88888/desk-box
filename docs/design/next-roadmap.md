@@ -69,6 +69,7 @@
 | M66 ✅ | 证据记录「通过了哪些断言」；`debt` 找出上次通过、这次既没通过也没记跳过的断言（下一次完整回归之后才有可比的基线） | INV-08 | S | 已完成。见 `m66-silently-unexecuted-assertions.md` |
 | M67 ✅ | 静态排查锁屏时不执行的断言；锁屏跳过改为一条断言一条（标签与通过时相同），自检加 lint | INV-08 | S | 已完成。见 `m67-one-skip-per-assertion.md` |
 | M68 ✅ | guest：broker 下载先写临时文件、成功才改名——失败不再留下空文件、不再清空已有的同名文件（`brokerVersion` 4）；doctor 报告缺这项修复的 guest | INV-05 / INV-08 | S | 已完成（补丁版夹具验证；候选未重建）。见 `m68-failed-broker-download-leaves-nothing.md` |
+| M69 ✅ | 候选 guest 按当前源码重建（含 M68，未安装）；doctor 对它无发现；M68 在正式构建上通过 | INV-08 | S | 已完成（锁屏下，回归不完整）。见 `m69-candidate-rebuilt-with-m68.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 
