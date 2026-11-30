@@ -26,7 +26,7 @@ public struct DaemonInfo: Sendable, Codable, Equatable {
 
 public enum BuildRevision {
     /// 这份代码的修订号。**每个改动了 daemon 行为的里程碑加一**（数值取里程碑编号）。
-    public static let current = 72
+    public static let current = 73
 
     /// 值得在「daemon 较旧」的提示里点名的修复：(引入它的修订号, 一句话)。
     /// 只列用户能感受到的——崩溃、挂死、数据或隔离问题。

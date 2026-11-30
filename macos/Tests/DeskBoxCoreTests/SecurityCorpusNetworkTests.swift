@@ -83,6 +83,49 @@ final class SecurityCorpusNetworkTests: XCTestCase {
         XCTAssertFalse(mixed.isAllowed)
     }
 
+    /// M73：地址按字节判定。此前是字符串前缀——同一个地址换一种写法就能放行。
+    func testAddressClassificationIsByBytesNotByString() {
+        // 环回 / 未指定：各种写法。
+        for loopback in ["::1", "0:0:0:0:0:0:0:1", "0000:0000:0000:0000:0000:0000:0000:0001", "::", "0::0"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv6(loopback), loopback)
+        }
+        // 链路本地是 fe80::/10（到 febf），不只是 "fe80" 开头；带 zone id 的也算。
+        for linkLocal in ["fe80::1", "fe90::1", "fea0::1", "febf::1", "fe80::1%en0", "FE80::1"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv6(linkLocal), linkLocal)
+        }
+        // 内嵌 IPv4 的各种形式：按内嵌的地址判定。
+        for embeddedLoopback in ["::ffff:127.0.0.1", "::ffff:7f00:1", "::FFFF:7F00:0001", "0:0:0:0:0:ffff:7f00:1",
+                                 "::127.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "64:ff9b::10.0.0.5", "2002:7f00:1::", "2002:a00:5::1",
+                                 "::ffff:169.254.169.254", "::ffff:a9fe:a9fe", "::ffff:192.168.1.1", "::ffff:c0a8:101"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv6(embeddedLoopback), embeddedLoopback)
+        }
+        for other in ["fc00::1", "fd12:3456::1", "fec0::1", "ff02::1", "2001:db8::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv6(other), other)
+        }
+        // 公网地址（含内嵌公网 IPv4 的形式）不误伤。
+        for global in ["2606:2800:220:1::1", "2a00:1450:4001:81b::200e", "::ffff:93.184.216.34", "::ffff:5db8:d822", "64:ff9b::5db8:d822", "2002:5db8:d822::1"] {
+            XCTAssertFalse(BrokerPolicy.isPrivateOrLoopbackIPv6(global), global)
+        }
+        // IPv4：补上的保留段。
+        for reserved in ["192.0.0.1", "198.18.0.1", "198.19.255.255", "100.64.0.1", "224.0.0.1", "255.255.255.255"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv4(reserved), reserved)
+        }
+        for global in ["93.184.216.34", "8.8.8.8", "198.17.0.1", "198.20.0.1", "192.0.1.1", "100.63.255.255", "172.32.0.1"] {
+            XCTAssertFalse(BrokerPolicy.isPrivateOrLoopbackIPv4(global), global)
+        }
+        // 解析不了的输入：按不可出站处理。
+        for garbage in ["", "localhost", "999.1.1.1", "1.2.3", "127.1", "0x7f.0.0.1", "1.2.3.4.5"] {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv4(garbage), "\"\(garbage)\"")
+        }
+        for garbage in ["::g", "1:2:3", ":::", "fe80::1%"] where garbage != "fe80::1%" {
+            XCTAssertTrue(BrokerPolicy.isPrivateOrLoopbackIPv6(garbage), "\"\(garbage)\"")
+        }
+        // 经策略门：allowlist 内的域名解析到这些地址一律拒绝。
+        for address in ["::ffff:7f00:1", "fe90::1", "0:0:0:0:0:0:0:1", "64:ff9b::7f00:1", "not-an-address"] {
+            XCTAssertFalse(policy().decision(for: URL(string: "https://api.example.com/")!, resolvedAddresses: [address]).isAllowed, address)
+        }
+    }
+
     // MARK: redirect
 
     func testRedirectToNonAllowlistedHostIsDenied() {

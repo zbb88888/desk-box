@@ -18,9 +18,10 @@ final class BrokerRedirectTests: XCTestCase {
 
     /// 环回地址本来会被策略拒绝（M19）；测试里把解析结果替换掉，只留 allowlist / scheme 的判定。
     private func broker(hosts: [String] = ["127.0.0.1"], cap: UInt64 = 65_536, tokens: [String: String] = [:],
-                        resolver: @escaping @Sendable (String) -> [String] = { _ in [] }) -> BrokerService {
+                        resolver: @escaping @Sendable (String) -> [String] = { _ in [] },
+                        credentialSchemes: Set<String> = ["http"]) -> BrokerService {
         BrokerService(policy: BrokerPolicy(allowedHosts: hosts, allowedSchemes: ["http"], maxResponseBytes: cap),
-                      credentials: CredentialBroker(tokenByHost: tokens), resolver: resolver)
+                      credentials: CredentialBroker(tokenByHost: tokens), resolver: resolver, credentialSchemes: credentialSchemes)
     }
     private func url(_ path: String, host: String = "127.0.0.1") -> URL { URL(string: "http://\(host):\(server.port)\(path)")! }
 
@@ -88,6 +89,16 @@ final class BrokerRedirectTests: XCTestCase {
         _ = try await c.fetch(url("/go"))
         XCTAssertEqual(server.header("authorization", forPath: "/go"), "Bearer A")
         XCTAssertEqual(server.header("authorization", forPath: "/next"), "Bearer B")
+    }
+
+    /// M73：缺省只在 https 上注入凭据——策略放行了明文 http 时，凭据也不会在明文连接上发出去。
+    func testCredentialsAreNotSentOverPlaintextByDefault() async throws {
+        server.route("/ok") { _ in .init(status: 200, body: "hello") }
+        let b = BrokerService(policy: BrokerPolicy(allowedHosts: ["127.0.0.1"], allowedSchemes: ["http"]),
+                              credentials: CredentialBroker(tokenByHost: ["127.0.0.1": "Bearer TOP-SECRET"]), resolver: { _ in [] })
+        let (data, _) = try await b.fetch(url("/ok"))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "hello", "请求本身照常放行")
+        XCTAssertNil(server.header("authorization", forPath: "/ok"), "凭据在明文 HTTP 上发出去了")
     }
 
     func testRedirectLoopAndBadLocationsFailClosed() async throws {

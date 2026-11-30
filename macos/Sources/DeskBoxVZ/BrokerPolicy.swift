@@ -52,36 +52,53 @@ public struct BrokerPolicy: Sendable, Equatable, Codable {
         address.contains(":") ? isPrivateOrLoopbackIPv6(address) : isPrivateOrLoopbackIPv4(address)
     }
 
+    /// M73：按**字节**判定，不按字符串。无法解析成地址的输入一律按「不可出站」处理（fail-closed）。
     public static func isPrivateOrLoopbackIPv4(_ address: String) -> Bool {
-        let parts = address.split(separator: ".")
-        guard parts.count == 4 else { return false }
-        var octets: [Int] = []
-        for part in parts {
-            guard let value = Int(part), (0...255).contains(value) else { return false }
-            octets.append(value)
-        }
-        let (a, b) = (octets[0], octets[1])
-        if a == 0 { return true }        // 0.0.0.0/8（未指定/本网络）
-        if a == 10 { return true }       // 10/8
-        if a == 127 { return true }      // 环回
-        if a == 169 && b == 254 { return true } // 链路本地 + 云 metadata
-        if a == 172 && (16...31).contains(b) { return true } // 172.16/12
-        if a == 192 && b == 168 { return true } // 192.168/16
-        if a == 100 && (64...127).contains(b) { return true } // 100.64/10 CGNAT
-        if a >= 224 { return true }      // 组播/保留
+        var parsed = in_addr()
+        guard inet_pton(AF_INET, address, &parsed) == 1 else { return true }
+        let value = UInt32(bigEndian: parsed.s_addr)
+        return isNonPublicIPv4(UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF))
+    }
+
+    private static func isNonPublicIPv4(_ a: UInt8, _ b: UInt8, _ c: UInt8) -> Bool {
+        if a == 0 { return true }                              // 0.0.0.0/8（未指定 / 本网络）
+        if a == 10 { return true }                             // 10/8
+        if a == 127 { return true }                            // 环回
+        if a == 169 && b == 254 { return true }                // 链路本地 + 云 metadata
+        if a == 172 && (16...31).contains(b) { return true }   // 172.16/12
+        if a == 192 && b == 168 { return true }                // 192.168/16
+        if a == 100 && (64...127).contains(b) { return true }  // 100.64/10 CGNAT
+        if a == 192 && b == 0 && c == 0 { return true }        // 192.0.0.0/24 IETF 协议分配
+        if a == 198 && (b == 18 || b == 19) { return true }    // 198.18/15 基准测试
+        if a >= 224 { return true }                            // 组播 / 保留 / 广播
         return false
     }
 
+    /// M73：此前是字符串前缀判断——
+    /// - 链路本地只认 `fe80` 开头，而 fe80::/10 一直到 `febf`；
+    /// - 环回只认写成 `::1` 的；
+    /// - IPv4-mapped 只认点分写法（`::ffff:127.0.0.1`），同一个地址写成 `::ffff:7f00:1` 就放行；
+    /// - 其它内嵌 IPv4 的形式（IPv4-compatible、NAT64、6to4）完全不看。
     public static func isPrivateOrLoopbackIPv6(_ address: String) -> Bool {
-        let lower = address.lowercased()
-        if lower == "::" || lower == "::1" { return true }
-        if lower.hasPrefix("fe80") { return true }  // 链路本地
-        if lower.hasPrefix("fc") || lower.hasPrefix("fd") { return true } // ULA
-        if lower.hasPrefix("ff") { return true }    // 组播
-        // IPv4-mapped（::ffff:127.0.0.1）按内嵌 IPv4 判定。
-        if let range = lower.range(of: "::ffff:") {
-            return isPrivateOrLoopbackIPv4(String(lower[range.upperBound...]))
-        }
+        // 去掉 zone id（fe80::1%en0）。
+        let bare = address.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? address
+        var parsed = in6_addr()
+        guard inet_pton(AF_INET6, bare, &parsed) == 1 else { return true }
+        let b = withUnsafeBytes(of: &parsed) { Array($0) }
+        func embedded(_ offset: Int) -> Bool { isNonPublicIPv4(b[offset], b[offset + 1], b[offset + 2]) }
+        let zero = { (range: Range<Int>) in b[range].allSatisfy { $0 == 0 } }
+        if zero(0..<16) { return true }                                     // ::
+        if zero(0..<15) && b[15] == 1 { return true }                       // ::1
+        if zero(0..<10) && b[10] == 0xFF && b[11] == 0xFF { return embedded(12) }   // ::ffff:a.b.c.d（IPv4-mapped）
+        if zero(0..<12) { return embedded(12) }                             // ::a.b.c.d（IPv4-compatible，已废弃）
+        if b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && zero(4..<12) { return embedded(12) }  // 64:ff9b::/96 NAT64
+        if b[0] == 0x20 && b[1] == 0x02 { return embedded(2) }              // 2002::/16 6to4
+        if b[0] == 0xFE && (b[1] & 0xC0) == 0x80 { return true }            // fe80::/10 链路本地
+        if b[0] == 0xFE && (b[1] & 0xC0) == 0xC0 { return true }            // fec0::/10 站点本地（已废弃）
+        if (b[0] & 0xFE) == 0xFC { return true }                            // fc00::/7 ULA
+        if b[0] == 0xFF { return true }                                     // ff00::/8 组播
+        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8 { return true }  // 2001:db8::/32 文档用
+        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00 { return true }  // 2001::/32 Teredo
         return false
     }
 

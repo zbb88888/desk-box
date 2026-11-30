@@ -39,10 +39,19 @@ final class VersionSkewTests: XCTestCase {
         let all = BuildRevision.headlineFixes(daemonRevision: nil)
         XCTAssertEqual(all.count, 3)
         XCTAssertTrue(all.contains { $0.contains("崩溃") }, "不知道多旧时必须点名崩溃那一条：\(all)")
-        XCTAssertTrue(all[0].contains("100% CPU"), "严重的里面新的在前：\(all)")
+        // 不写死具体是哪一条（M72 加了一条新的严重修复，写死的断言就失败了——而 CI 当时没能发现，见 M73）。
+        let severe = BuildRevision.notableDaemonFixes.filter(\.severe)
+        XCTAssertEqual(all[0], severe.last?.summary, "严重的里面新的在前：\(all)")
+        XCTAssertEqual(all, Array(severe.suffix(3).reversed().map(\.summary)), "严重的够 3 条时只列严重的")
+        // 严重的排在前面；它们之后是不严重的，新的在前。
+        let afterM55 = BuildRevision.notableDaemonFixes.filter { $0.revision > 55 }
+        let expected = afterM55.filter(\.severe).reversed().map(\.summary) + afterM55.filter { !$0.severe }.reversed().map(\.summary)
+        XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: 55), Array(expected.prefix(3)))
         // 只缺不严重的：照常列出，新的在前。
-        let minor = BuildRevision.headlineFixes(daemonRevision: 55)
-        XCTAssertEqual(minor.first, BuildRevision.notableDaemonFixes.last { !$0.severe }?.summary, "\(minor)")
+        let onlyMinor = BuildRevision.notableDaemonFixes.last { !$0.severe }!
+        if !BuildRevision.notableDaemonFixes.contains(where: { $0.severe && $0.revision >= onlyMinor.revision }) {
+            XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: onlyMinor.revision - 1).first, onlyMinor.summary)
+        }
         XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: BuildRevision.current), [])
         XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: nil, limit: 1).count, 1)
     }

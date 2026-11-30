@@ -22,6 +22,9 @@ jobs:
           (sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer) || true
       - name: swift test
         run: |
+          # M73：必须 pipefail。此前这一步是 `swift test | tee`，而缺省的 shell 不带 pipefail——
+          # 管道的退出码是 tee 的，**单元测试失败时这个 job 照样是绿的**（M72 的提交就是这样带着 2 个失败的测试通过了 CI）。
+          set -o pipefail
           cd macos
           swift test 2>&1 | tee test.log
       # M34：签名 / 发布 / 校验类子命令的端到端测试。不需要 VM、不需要 guest 资产，
@@ -120,6 +123,7 @@ jobs:
           sudo apt-get install -y clang
       - name: Run guest C fuzz harness
         run: |
+          set -o pipefail      # M73：同上——否则 fuzz 失败也不会让 job 失败
           cd macos
           ./scripts/run-fuzz.sh /tmp/dbx-fuzz-harness 2>&1 | tee /tmp/fuzz.log
       - name: Upload fuzz log

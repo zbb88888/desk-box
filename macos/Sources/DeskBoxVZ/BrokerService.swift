@@ -74,6 +74,9 @@ public actor BrokerService {
     private let credentials: CredentialBroker
     private let session: URLSession
     private let resolver: @Sendable (String) -> [String]
+    /// M73：只在这些 scheme 上注入凭据。策略文件可以放行 `http`（明文）；
+    /// 此前只要主机名对得上就注入——长期凭据会在明文连接上发出去。
+    private let credentialSchemes: Set<String>
 
     /// 一次 fetch 最多跟随的跳转次数。
     public static let maxRedirects = 5
@@ -81,6 +84,7 @@ public actor BrokerService {
     /// - Parameters:
     ///   - configuration: 仅测试用——注入自定义的 URLSession 配置。缺省是一份**不落任何状态**的配置。
     ///   - resolver: 仅测试用——替换 DNS 解析。
+    ///   - credentialSchemes: 仅测试用——本地的测试服务只有明文 HTTP。
     ///
     /// M72：此前用的是 `URLSession.shared`：
     /// - 它**自动跟随跳转**，而策略门只看最初的 URL——allowlist 里的任何一个主机只要能发出 3xx，
@@ -89,7 +93,9 @@ public actor BrokerService {
     /// - 它带着进程级的 cookie、缓存与凭据存储：一台沙箱的请求留下的 cookie 会被带进另一台（另一个凭据域）的请求里。
     public init(policy: BrokerPolicy, credentials: CredentialBroker,
                 configuration: URLSessionConfiguration? = nil,
-                resolver: (@Sendable (String) -> [String])? = nil) {
+                resolver: (@Sendable (String) -> [String])? = nil,
+                credentialSchemes: Set<String> = ["https"]) {
+        self.credentialSchemes = credentialSchemes
         self.policy = policy
         self.credentials = credentials
         let config = configuration ?? BrokerService.isolatedConfiguration()
@@ -132,7 +138,8 @@ public actor BrokerService {
             var request = URLRequest(url: current)
             request.timeoutInterval = 15
             request.httpShouldHandleCookies = false
-            if let host = current.host?.lowercased(), let bearer = credentials.authorizationHeader(forHost: host) {
+            if let scheme = current.scheme?.lowercased(), credentialSchemes.contains(scheme),
+               let host = current.host?.lowercased(), let bearer = credentials.authorizationHeader(forHost: host) {
                 request.setValue(bearer, forHTTPHeaderField: "Authorization")
             }
             // 3) 拉取。边收边数：超过上限就停，不把超大的应答整个读进内存。
