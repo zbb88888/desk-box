@@ -306,7 +306,12 @@ final class DaemonProcessManager: ObservableObject, @unchecked Sendable {
 
 final class LogStore: ObservableObject, @unchecked Sendable {
     static let shared = LogStore()
-    @Published private var linesMutable: [String] = []
+    /// M57：**不是** `@Published`。`append` 会从后台线程调用（daemon 的 shutdown 应答、子进程输出……）；
+    /// `@Published` 在赋值的那个线程上发出变更通知，SwiftUI 于是在后台线程更新视图图并回头同步等主线程——
+    /// 主线程此刻若正好在布局里等同一把锁，两边互相等，App 永久卡死。
+    ///（实际抓到的现场：点「关闭 daemon」→ 后台线程记一行 "shutdown ack" → 主线程在收起确认对话框。）
+    /// 变更通知统一在主线程上发（见 append 末尾）。
+    private var linesMutable: [String] = []
     private let lock = NSLock()
     var lines: [String] { lock.lock(); defer { lock.unlock() }; return linesMutable }
     func append(_ text: String) {

@@ -60,8 +60,9 @@ enum DaemonSkewNote {
         let skew = BuildRevision.skew(daemonRevision: daemonRevision)
         guard var note = BuildRevision.note(for: skew) else { return nil }
         if case .daemonOlder(let revision) = skew {
-            let missing = BuildRevision.missingFixes(daemonRevision: revision)
-            if !missing.isEmpty { note += " 它缺少的修复包括：" + missing.suffix(3).joined(separator: "；") + "。" }
+            // M57：严重的优先（此前取最近 3 条——新加的小修复会把「daemon 可能崩溃」挤出去）。
+            let missing = BuildRevision.headlineFixes(daemonRevision: revision)
+            if !missing.isEmpty { note += " 它缺少的修复包括：" + missing.joined(separator: "；") + "。" }
         }
         return note
     }

@@ -496,10 +496,8 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         }
         try self.snapshots.seal(payload: payload, metadata: metadata, to: snapshotURL)
 
-        try await onQueue {
+        let released: VZVirtualMachine? = try await onQueue {
             let record = try self.require(handle)
-            // 不关闭 control socket：guest 被冻结后同一 vsock 会话在 resume 时继续有效，
-            // 因此不需要（guest 也不会）重新发 hello。proof 复用同一 boot。
             record.started = false
             if record.lifecycle.state != .suspended {
                 try record.lifecycle.transition(to: .suspended, reason: .lifecycleStopped)
@@ -510,6 +508,20 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 status: .stopped, clonePath: record.cowLease.cloneURL.standardizedFileURL.path,
                 hostPID: ProcessInfo.processInfo.processIdentifier,
                 domainID: record.domain.domainID))
+            // M57：快照已经加密落盘、状态已是 suspended——这台 paused 的 VM 不再有用。
+            // 此前它一直留到 resume / rm：suspended 的沙箱照样占着全部 guest 内存（宿主上的 VM 进程还在），
+            // 「挂起」并没有把内存还给宿主。resume 本来就是用快照重建一台新的（VZ restore 会重置 vsock，
+            // guest 重新握手），所以旧的这台连同它的控制连接可以直接放掉。
+            self.closeSocketOnQueue(record)
+            record.controlSocket = nil
+            record.secureSession = nil
+            record.bootstrapState = .notConnected
+            record.machine.delegate = nil      // 这次停机是我们自己发起的，不是 guest 出了事
+            return self.machineCanStop(record.machine) ? record.machine : nil
+        }
+        if let released {
+            // 停不掉不算 suspend 失败：沙箱已经是 suspended，快照完好；resume 时还会再试一次让它退场。
+            try? await self.stopMachine(released)
         }
     }
 

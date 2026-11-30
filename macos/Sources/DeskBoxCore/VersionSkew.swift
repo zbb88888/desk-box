@@ -26,19 +26,28 @@ public struct DaemonInfo: Sendable, Codable, Equatable {
 
 public enum BuildRevision {
     /// 这份代码的修订号。**每个改动了 daemon 行为的里程碑加一**（数值取里程碑编号）。
-    public static let current = 56
+    public static let current = 57
 
     /// 值得在「daemon 较旧」的提示里点名的修复：(引入它的修订号, 一句话)。
     /// 只列用户能感受到的——崩溃、挂死、数据或隔离问题。
-    public static let notableDaemonFixes: [(revision: Int, summary: String)] = [
-        (24, "一个卡住的客户端会阻塞所有请求"),
-        (33, "终端关闭后无法再次打开"),
-        (37, "workspace 同步在校验与推送之间可被替换成符号链接"),
-        (43, "guest 控制进程退出后请求要等到超时才失败"),
-        (46, "终端大量输出时 daemon 可能崩溃，名下所有沙箱一起丢失"),
-        (49, "监听 socket 失效时 daemon 以 100% CPU 空转"),
-        (56, "机器忙时 resume 偶尔被拒绝（storage device attachment is invalid）"),
+    /// `severe`：崩溃 / 挂死 / 安全边界——提示里优先点名。
+    public static let notableDaemonFixes: [(revision: Int, summary: String, severe: Bool)] = [
+        (24, "一个卡住的客户端会阻塞所有请求", true),
+        (33, "终端关闭后无法再次打开", false),
+        (37, "workspace 同步在校验与推送之间可被替换成符号链接", true),
+        (43, "guest 控制进程退出后请求要等到超时才失败", false),
+        (46, "终端大量输出时 daemon 可能崩溃，名下所有沙箱一起丢失", true),
+        (49, "监听 socket 失效时 daemon 以 100% CPU 空转", true),
+        (56, "机器忙时 resume 偶尔被拒绝（storage device attachment is invalid）", false),
+        (57, "suspended 的沙箱仍然占着全部 guest 内存", false),
     ]
+
+    /// 空间有限的地方（GUI 提示条）点名哪几条：严重的优先，同级里新的优先。
+    public static func headlineFixes(daemonRevision: Int?, limit: Int = 3) -> [String] {
+        let missing = notableDaemonFixes.filter { daemonRevision == nil || $0.revision > daemonRevision! }
+        let ordered = missing.filter(\.severe).reversed() + missing.filter { !$0.severe }.reversed()
+        return ordered.prefix(limit).map(\.summary)
+    }
 
     public enum Skew: Equatable, Sendable {
         case same

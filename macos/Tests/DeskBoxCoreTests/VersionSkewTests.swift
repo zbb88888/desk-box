@@ -35,6 +35,18 @@ final class VersionSkewTests: XCTestCase {
         XCTAssertLessThanOrEqual(revisions.max() ?? 0, BuildRevision.current)
     }
 
+    func testHeadlineFixesPutSevereOnesFirst() {
+        let all = BuildRevision.headlineFixes(daemonRevision: nil)
+        XCTAssertEqual(all.count, 3)
+        XCTAssertTrue(all.contains { $0.contains("崩溃") }, "不知道多旧时必须点名崩溃那一条：\(all)")
+        XCTAssertTrue(all[0].contains("100% CPU"), "严重的里面新的在前：\(all)")
+        // 只缺不严重的：照常列出，新的在前。
+        let minor = BuildRevision.headlineFixes(daemonRevision: 55)
+        XCTAssertEqual(minor.first.map { $0.contains("guest 内存") }, true, "\(minor)")
+        XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: BuildRevision.current), [])
+        XCTAssertEqual(BuildRevision.headlineFixes(daemonRevision: nil, limit: 1).count, 1)
+    }
+
     func testUnknownInfoRejectionIsRecognisedFromTheOldDaemonsWording() {
         XCTAssertTrue(BuildRevision.isUnknownInfoRejection("request rejected (kind=info): unknown kind=info"))
         XCTAssertFalse(BuildRevision.isUnknownInfoRejection("request rejected (kind=exec): unknown kind=execCancel"))

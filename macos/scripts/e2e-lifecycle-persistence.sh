@@ -51,9 +51,16 @@ rmdir "$SNAP"
 #    resume 之后仍占着唯一的 pty 槽位，终端再也打不开。
 PTY_SID=$(python3 "$E2E_ROOT/scripts/lib/pty_client.py" "$SOCK" open "$ID" 2>&1)
 case "$PTY_SID" in FAIL*|"") fail "suspend 前打开终端失败：$PTY_SID";; *) pass "suspend 前打开了一个终端（保持打开）";; esac
+# M57：宿主上的 VM 进程数（每台在跑的 VM 一个 com.apple.Virtualization.VirtualMachine）。
+# 本机可能还有别的 VM 在跑，所以只看相对变化；等待最多 8 秒。
+vm_procs() { ps -axo command 2>/dev/null | grep -c '[c]om.apple.Virtualization.VirtualMachine' || true; }
+wait_vm_procs() { _want="$1"; for _ in $(seq 1 40); do [ "$(vm_procs)" = "$_want" ] && return 0; sleep 0.2; done; return 1; }
+VM_RUNNING=$(vm_procs)
 "$BIN" suspend --daemon-sock "$SOCK" "$ID" >/dev/null 2>&1 && pass "suspend 成功（有打开的终端）" || fail "suspend 失败"
 STATE=$("$BIN" ps --daemon-sock "$SOCK" | awk '{print $2}' | head -1)
 [ "$STATE" = "suspended" ] && pass "ps 显示 suspended" || fail "ps 状态=$STATE"
+wait_vm_procs $((VM_RUNNING - 1)) && pass "M57 suspend 之后这台 VM 的宿主进程已退出（guest 内存还给了宿主；VM 进程 $VM_RUNNING → $((VM_RUNNING - 1))）" \
+  || fail "M57 suspend 之后 VM 进程仍在：suspend 前 $VM_RUNNING，现在 $(vm_procs)"
 
 # 2) 快照存在且是密文、权限 0600
 [ -f "$SNAP" ] && pass "快照文件已生成" || fail "快照文件缺失"
@@ -83,6 +90,9 @@ mv "$SNAP.bak" "$SNAP"
 
 # 4) 原始快照恢复（按结果分类，见 e2e_resume）
 e2e_resume "$SOCK" "$ID"
+if [ "$RESUME_OUTCOME" = ok ]; then
+  wait_vm_procs "$VM_RUNNING" && pass "M57 resume 之后 VM 进程回来了（$VM_RUNNING）" || fail "M57 resume 之后 VM 进程数 $(vm_procs)，期望 $VM_RUNNING"
+fi
 if [ "$RESUME_OUTCOME" = locked ]; then
   # 锁屏：VZ 拒绝 restore。能验证的是「失败得明确、不丢状态」（已由 e2e_resume 断言）。
   skip_locked "原始快照可恢复 / 恢复后状态 running"
