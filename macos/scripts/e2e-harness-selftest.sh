@@ -313,6 +313,31 @@ python3 "$EVPY" build "$SIL/audit" "$SIL/built.json" >/dev/null 2>&1
 [ "$(python3 -c "import json,sys;print('|'.join(json.load(open(sys.argv[1]))['suites'][0]['passed']))" "$SIL/built.json" 2>/dev/null)" = "X# 用时 #ms|Y 完成" ] \
   && pass "静默未执行：build 记录规范化、去重后的通过列表" || fail "静默未执行：passed 字段不对：$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['suites'][0].get('passed'))" "$SIL/built.json" 2>&1)"
 
+# C15（M67）：每一条锁屏跳过的文字，都要能对上同一个脚本里某条通过断言的标签（规范化后前缀相同）。
+# 这样「未验证 N 条」数的是断言，不是概括性的描述；也才能和完整运行的通过列表逐条抵消。
+python3 - "$ROOT/scripts" "$EVPY" > "$SCRATCH/skip-lint.out" 2>&1 <<'PY'
+import glob, importlib.util, os, re, sys
+spec = importlib.util.spec_from_file_location("ev", sys.argv[2]); ev = importlib.util.module_from_spec(spec); spec.loader.exec_module(ev)
+def literal_head(label):
+    # 标签里第一个 shell 展开之前的字面部分
+    cut = re.search(r"\$[({A-Za-z_]", label)
+    return ev.normalize_label(label[:cut.start()] if cut else label)
+bad = 0
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "e2e-*.sh"))):
+    if path.endswith("e2e-harness-selftest.sh"):
+        continue
+    src = open(path, encoding="utf-8").read()
+    passes = [literal_head(x) for x in re.findall(r'pass "((?:[^"\\\\]|\\\\.)*)"', src)]
+    passes = [p for p in passes if len(p) >= 4]
+    for label in re.findall(r'skip_locked "((?:[^"\\\\]|\\\\.)*)"', src):
+        norm = ev.normalize_label(label)
+        if not any(norm.startswith(p) or p.startswith(norm) for p in passes):
+            bad += 1
+            print("%s: 跳过「%s」对不上任何通过断言的标签" % (os.path.basename(path), label))
+print("BAD=%d" % bad)
+PY
+grep -q '^BAD=0$' "$SCRATCH/skip-lint.out" && pass "每条锁屏跳过都对应同一脚本里的一条通过断言（标签一致）" || fail "锁屏跳过与通过断言的标签对不上：$(grep -v '^BAD=' "$SCRATCH/skip-lint.out" | head -4 | tr '\n' '|')"
+
 LEFT=$(ls -d /tmp/dbx-st-* 2>/dev/null | tr '\n' ' ')
 [ -z "$LEFT" ] && pass "无 /tmp/dbx-st-* 残留" || { fail "残留：$LEFT"; rm -rf /tmp/dbx-st-*; }
 

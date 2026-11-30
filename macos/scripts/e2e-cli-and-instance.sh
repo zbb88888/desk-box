@@ -182,7 +182,9 @@ if [ "$RESUME_OUTCOME" = ok ]; then
 else
   kill "$SWEEPER" 2>/dev/null; wait "$SWEEPER" 2>/dev/null
   if [ "$RESUME_OUTCOME" = locked ]; then
-    skip_locked "CLI sweep 持续并发下 3 轮 suspend/resume"
+    skip_locked "CLI sweep 持续并发下 3 轮 suspend/resume 全部成功"
+    skip_locked "循环之后 exec 正常"
+    skip_locked "快照目录除两份植入的在途文件外无残留"
   else
     fail "并发 sweep 下 resume 失败：$(head -c 300 "$E2E_WORK/resume.out")"
   fi

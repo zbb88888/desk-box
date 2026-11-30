@@ -77,7 +77,8 @@ case "$RESUME_OUTCOME" in
     [ "$OUT" = PERM-SECRET ] && pass "P4 resume 后数据仍在（恢复路径的临时文件走了新的写入方式）" || fail "resume 后数据=$OUT"
     TMP_LEFT=$(ls -A "$LOOSE/snapshots" 2>/dev/null | tr '\n' ' ')
     [ -z "$TMP_LEFT" ] && pass "P4 resume 后快照目录为空（无遗留的解密临时文件）" || fail "P4 resume 后遗留：$TMP_LEFT" ;;
-  locked) skip_locked "P4 resume 后数据仍在 / 无遗留的解密临时文件" ;;
+  locked) skip_locked "P4 resume 后数据仍在（恢复路径的临时文件走了新的写入方式）"
+          skip_locked "P4 resume 后快照目录为空（无遗留的解密临时文件）" ;;
   *) fail "resume 失败：$(head -c 300 "$E2E_WORK/resume.out")" ;;
 esac
 

@@ -98,10 +98,14 @@ elif [ "$RESUME_OUTCOME" = locked ]; then
 fi
 if [ "$RESUME_OUTCOME" = locked ]; then
   # 锁屏：VZ 拒绝 restore。能验证的是「失败得明确、不丢状态」（已由 e2e_resume 断言）。
-  skip_locked "原始快照可恢复 / 恢复后状态 running"
+  # M67：一条断言一条跳过，文字与通过时的标签相同——「未验证」的条数才是准的，
+  # 也才能和完整运行的通过列表逐条对上（见 e2e-evidence.py debt）。
+  skip_locked "原始快照可恢复"
+  skip_locked "恢复后状态 running"
   skip_locked "恢复后可以打开新终端（suspend 前的终端没有占住 pty）"
-  skip_locked "恢复后数据仍在、权限未复活"
-  skip_locked "二次 suspend/resume"
+  skip_locked "恢复后状态保持且 uid 仍 65534（权限未复活）"
+  skip_locked "二次 suspend 成功"
+  skip_locked "二次 resume 成功"
 else
 [ "$RESUME_OUTCOME" = ok ] && pass "原始快照可恢复" || fail "原始快照恢复失败：$(head -c 300 "$E2E_WORK/resume.out")"
 STATE=$("$BIN" ps --daemon-sock "$SOCK" | awk '{print $2}' | head -1)
@@ -122,7 +126,7 @@ esac
 e2e_resume "$SOCK" "$ID"
 case "$RESUME_OUTCOME" in
   ok)     pass "二次 resume 成功" ;;
-  locked) skip_locked "二次 resume（会话在套件运行中途锁屏）" ;;
+  locked) skip_locked "二次 resume 成功（会话在套件运行中途锁屏）" ;;
   *)      fail "二次 resume 失败：$(head -c 300 "$E2E_WORK/resume.out")" ;;
 esac
 fi

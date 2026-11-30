@@ -180,10 +180,14 @@ if "$BIN" suspend --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-suspend.out" 2>&1; 
   L9_MS=$(( $(now_ms) - t0 ))
   if grep -q 'DBX-RESUME-HOST-LOCKED' "$E2E_WORK/l9-resume.out"; then
     [ "$(state_of "$ID")" = suspended ] && pass "L9 宿主锁屏：resume 被系统拒绝，沙箱仍为 suspended" || fail "L9 锁屏下状态 $(state_of "$ID")"
-    skip_locked "L9 resume 之后 guest 不重新握手 → 报 DBX-RESUME-NO-HANDSHAKE"
-    skip_locked "L9 沙箱被标为 failed 并带原因（不再停在 resuming）"
-    skip_locked "L9 之后的请求立刻以 DBX-GUEST-CONTROL-LOST 失败"
-    skip_locked "L9 restart 能重建出一台可用的沙箱"
+    skip_locked "L9 resume 在 0ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手）"
+    skip_locked "L9 报错保留了握手停在哪一步（resuming/notConnected）"
+    skip_locked "L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连"
+    skip_locked "L9 沙箱被标为 failed（不再停在 resuming）"
+    skip_locked "L9 ps 带上了原因"
+    skip_locked "L9 之后的请求 0ms 内以 DBX-GUEST-CONTROL-LOST 失败"
+    skip_locked "L9 再次 resume 被拒绝"
+    skip_locked "L9 restart 重建出一台可用的新沙箱"
   else
     [ "$RRC" != 0 ] && grep -q 'DBX-RESUME-NO-HANDSHAKE' "$E2E_WORK/l9-resume.out" && [ "$L9_MS" -lt 20000 ] \
       && pass "L9 resume 在 ${L9_MS}ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手）" || fail "L9 resume rc=$RRC ${L9_MS}ms：$(head -c 300 "$E2E_WORK/l9-resume.out")"

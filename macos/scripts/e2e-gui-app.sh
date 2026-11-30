@@ -365,7 +365,7 @@ if step_ok resume && step_ok exec-after-resume; then
   pass "G10 Resume：恢复为 running，之后 exec 正常"
 elif step_ok resume-host-locked-presented; then
   pass "G10 宿主锁屏：Resume 的失败以可读原因呈现（$(step_detail resume-host-locked-presented)），沙箱保持 suspended"
-  skip_locked "G10 Resume 成功 + 之后 exec 正常"
+  skip_locked "G10 Resume：恢复为 running，之后 exec 正常"
 else
   fail "G10 resume 步骤缺失"
 fi
@@ -380,7 +380,7 @@ elif ! step_ok resume-host-locked-presented; then
   # M56：只有 resume 确实因锁屏失败才算「锁屏跳过」。此前流程在别处中断也被记成了锁屏。
   fail "G10 Stop 的确认：流程没有走到这一步"
 else
-  skip_locked "G10 Stop 的确认（沙箱停在 suspended，没有 Stop 可点）" 2>/dev/null || skip "G10 Stop 的确认（沙箱停在 suspended，没有 Stop 可点）"
+  skip_locked "G10 Stop 先确认：点对话框里的「停止」→ stopped（沙箱停在 suspended，没有 Stop 可点）"
 fi
 step_ok confirm-rm-cancel && pass "G10 点对话框里的「取消」：沙箱还在（$(step_detail confirm-rm-cancel)），对话框收起" || fail "G10 取消：$(step_detail confirm-rm-cancel)"
 step_ok confirm-shutdown-rule && pass "G10 Shutdown Daemon：没有沙箱时直接执行，有沙箱时先确认" || fail "G10 shutdown 确认规则：$(step_detail confirm-shutdown-rule)"
