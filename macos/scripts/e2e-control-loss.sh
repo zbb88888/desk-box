@@ -182,7 +182,7 @@ if "$BIN" suspend --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-suspend.out" 2>&1; 
     [ "$(state_of "$ID")" = suspended ] && pass "L9 宿主锁屏：resume 被系统拒绝，沙箱仍为 suspended" || fail "L9 锁屏下状态 $(state_of "$ID")"
     skip_locked "L9 resume 在 0ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手）"
     skip_locked "L9 报错保留了握手停在哪一步（resuming/notConnected）"
-    skip_locked "L9 daemon 日志逐行记下了超时那一刻 console 的结尾"
+    skip_locked "L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连"
     skip_locked "L9 沙箱被标为 failed（不再停在 resuming）"
     skip_locked "L9 ps 带上了原因"
     skip_locked "L9 之后的请求 0ms 内以 DBX-GUEST-CONTROL-LOST 失败"
@@ -192,12 +192,9 @@ if "$BIN" suspend --daemon-sock "$SOCK" "$ID" >"$E2E_WORK/l9-suspend.out" 2>&1; 
     [ "$RRC" != 0 ] && grep -q 'DBX-RESUME-NO-HANDSHAKE' "$E2E_WORK/l9-resume.out" && [ "$L9_MS" -lt 20000 ] \
       && pass "L9 resume 在 ${L9_MS}ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手）" || fail "L9 resume rc=$RRC ${L9_MS}ms：$(head -c 300 "$E2E_WORK/l9-resume.out")"
     grep -q 'last status: resuming/notConnected' "$E2E_WORK/l9-resume.out" && pass "L9 报错保留了握手停在哪一步（resuming/notConnected）" || fail "L9 没有握手状态：$(head -c 300 "$E2E_WORK/l9-resume.out")"
-    # M75：resume 之后 guest 打到 console 的内容到不了宿主（已知缺陷，见 m75 文档 §6）——所以这里看不到 guest 在 resume 之后
-    # 打的 "TEST FAULT — not reconnecting"。能核对的是：超时那一刻 console 的结尾确实被逐行记进了 daemon 日志。
-    N_CON=$(grep -c 'boot-timeout sandbox=.* console| ' "$E2E_WORK/daemon3.log" || true)
-    [ "${N_CON:-0}" -ge 3 ] && pass "L9 daemon 日志逐行记下了超时那一刻 console 的结尾（$N_CON 行）" || fail "L9 daemon 日志没有 console 结尾：$N_CON 行"
-    grep -q 'console| .*TEST FAULT — not reconnecting' "$E2E_WORK/daemon3.log" \
-      || printf '[%s] KNOWN-DEFECT：resume 之后 guest 的 console 输出没有到达宿主（console 结尾仍停在 resume 之前的最后一行）\n' "$E2E_TAG"
+    # M76：resume 之后的 console 输出现在能到宿主了——超时那一刻的 console 结尾里有 guest 在 resume 之后打的内容。
+    grep -q 'console| .*control channel lost, reconnecting' "$E2E_WORK/daemon3.log" && grep -q 'console| .*TEST FAULT — not reconnecting' "$E2E_WORK/daemon3.log" \
+      && pass "L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连" || fail "L9 daemon 日志的 console 结尾里没有 resume 之后的内容：$(grep 'console| ' "$E2E_WORK/daemon3.log" | tail -2 | cut -c1-160 | tr '\n' '|')"
     [ "$(state_of "$ID")" = failed ] && pass "L9 沙箱被标为 failed（不再停在 resuming）" || fail "L9 沙箱状态 $(state_of "$ID")"
     detail_of "$ID" | grep -q 'did not re-handshake after resume' && pass "L9 ps 带上了原因（$(detail_of "$ID" | cut -c1-70)）" || fail "L9 ps 没有原因：[$(detail_of "$ID")]"
     x 8 'echo should-not-run'

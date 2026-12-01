@@ -1364,15 +1364,14 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 fflush(stderr)
             }
             self.lastConsole = serialConsole
-            let serial = VZVirtioConsoleDeviceConfiguration()
-            let consolePort = VZVirtioConsolePortConfiguration()
-            // Match Apple's Linux VZ console example. The console port name is
-            // guest-visible metadata; isConsole makes it the hvc0 console.
-            consolePort.name = "org.linux.console"
-            consolePort.isConsole = true
-            consolePort.attachment = serialConsole.attachment
-            serial.ports[0] = consolePort
-            configuration.consoleDevices = [serial]
+            // M76：用 `serialPorts`（VZVirtioConsoleDeviceSerialPortConfiguration），不用 `consoleDevices`。
+            // 两者在 guest 里都是 hvc0。区别在 save / restore：此前用的是多端口的 console 设备
+            //（VZVirtioConsoleDeviceConfiguration + isConsole 端口），**VM 状态恢复之后 guest 写到 console 的内容
+            // 一个字节都到不了宿主**——Console 面板在 resume 之后不再更新，排查 resume 问题时也看不到 guest 在
+            // resume 之后打了什么。换成串口形式之后，同一个 attachment 在恢复出来的 VM 上照常工作。
+            let serialPort = VZVirtioConsoleDeviceSerialPortConfiguration()
+            serialPort.attachment = serialConsole.attachment
+            configuration.serialPorts = [serialPort]
             console = serialConsole
         } else {
             console = nil

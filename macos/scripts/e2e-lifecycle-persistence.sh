@@ -102,6 +102,7 @@ if [ "$RESUME_OUTCOME" = locked ]; then
   # 也才能和完整运行的通过列表逐条对上（见 e2e-evidence.py debt）。
   skip_locked "原始快照可恢复"
   skip_locked "恢复后状态 running"
+  skip_locked "恢复后 console 继续有输出（看得到 guest 的重新握手）"
   skip_locked "恢复后可以打开新终端（suspend 前的终端没有占住 pty）"
   skip_locked "恢复后状态保持且 uid 仍 65534（权限未复活）"
   skip_locked "二次 suspend 成功"
@@ -110,6 +111,22 @@ else
 [ "$RESUME_OUTCOME" = ok ] && pass "原始快照可恢复" || fail "原始快照恢复失败：$(head -c 300 "$E2E_WORK/resume.out")"
 STATE=$("$BIN" ps --daemon-sock "$SOCK" | awk '{print $2}' | head -1)
 [ "$STATE" = "running" ] && pass "恢复后状态 running" || fail "恢复后状态=$STATE"
+# M76：resume 之后 guest 打到 console 的内容能到宿主（此前 console 在 resume 之后就不再更新）。
+CON_AFTER=$(python3 - "$SOCK" "$ID" <<'PY'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(sys.argv[1])
+s.sendall((json.dumps({"kind": "consoleLog", "sandboxId": sys.argv[2], "waitMillis": 16000}) + "\n").encode())
+d = b""
+while not d.endswith(b"\n"):
+    c = s.recv(65536)
+    if not c: break
+    d += c
+print(bytes.fromhex(json.loads(d).get("outputHex", "")).decode(errors="replace").replace("\r", ""))
+PY
+)
+# guest 重连时会依次打出这两行；第二行在 resume 之前（首次握手）也有，所以看它出现了两次。
+printf '%s' "$CON_AFTER" | grep -q 'control channel lost, reconnecting' && [ "$(printf '%s\n' "$CON_AFTER" | grep -c 'hello sent')" -ge 2 ] \
+  && pass "恢复后 console 继续有输出（看得到 guest 的重新握手）" || fail "恢复后 console 没有新内容：$(printf '%s' "$CON_AFTER" | tail -3 | tr '\n' '|' | cut -c1-200)"
 # M33：suspend 前开着的终端已在 guest 里被关闭，恢复后可以打开新的终端。
 PTY_AFTER=$(python3 "$E2E_ROOT/scripts/lib/pty_client.py" "$SOCK" roundtrip "$ID" "after-resume-pty" 2>&1)
 [ "$PTY_AFTER" = OK ] && pass "恢复后可以打开新终端（suspend 前的终端没有占住 pty）" || fail "恢复后终端不可用：$PTY_AFTER"

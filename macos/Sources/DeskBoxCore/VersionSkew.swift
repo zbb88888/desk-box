@@ -26,7 +26,7 @@ public struct DaemonInfo: Sendable, Codable, Equatable {
 
 public enum BuildRevision {
     /// 这份代码的修订号。**每个改动了 daemon 行为的里程碑加一**（数值取里程碑编号）。
-    public static let current = 75
+    public static let current = 76
 
     /// 值得在「daemon 较旧」的提示里点名的修复：(引入它的修订号, 一句话)。
     /// 只列用户能感受到的——崩溃、挂死、数据或隔离问题。
@@ -44,6 +44,7 @@ public enum BuildRevision {
         (64, "resume 之后 guest 没有重新握手时，沙箱永远停在 resuming", false),
         (72, "broker 会跟随跳转：allowlist 内的主机可以把请求带到 allowlist 之外（含宿主的环回 / 内网地址）", true),
         (75, "daemon 的内存随终端输出一直增长（审计记录不清理）；不停发帧的 guest 可以把 daemon 撑垮", true),
+        (76, "resume 之后 Console 不再更新（guest 的 console 输出到不了宿主）", false),
     ]
 
     /// 空间有限的地方（GUI 提示条）点名哪几条：严重的优先，同级里新的优先。
