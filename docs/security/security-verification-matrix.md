@@ -36,9 +36,9 @@
 > 再对产出的文件运行 `summarize --markdown` 并替换下表。`e2e-evidence.py check <文件>` 的退出码：
 > 0 = 可作为发布证据，3 = 无失败但不完整，1 = 失败或证据无效。
 
-证据文件：[`evidence/e2e-20261130T234351Z-cb4f1f4.json`](evidence/e2e-20261130T234351Z-cb4f1f4.json)
+证据文件：[`evidence/e2e-20261201T011029Z-5b42f5c.json`](evidence/e2e-20261201T011029Z-5b42f5c.json)
 
-证据：commit cb4f1f4 · 2026-11-30T23:43:51Z · macOS 27.2.1 (26B131) Mac14,6
+证据：commit 5b42f5c · 2026-12-01T01:10:29Z · macOS 27.2.1 (26B131) Mac14,6
 
 | 不变量 | e2e 结果 | 相关套件 | 未验证的断言 |
 | --- | --- | --- | --- |
@@ -56,36 +56,36 @@
 整体结论：无失败但不完整
 不能作为发布证据：24 项断言因宿主锁屏未验证
 
-**验证欠账**（`e2e-evidence.py debt`，见 `docs/design/m65-verification-debt.md`）：最新证据 2026-11-30T23:43:51Z（commit cb4f1f4）：24 条断言没有被验证，其中 9 条**没有任何一次被验证的记录**。
-已连续 15 份证据不完整；上一份完整通过的证据：commit 15c0346（2026-11-30T11:36:20Z）。
+**验证欠账**（`e2e-evidence.py debt`，见 `docs/design/m65-verification-debt.md`）：最新证据 2026-12-01T01:10:29Z（commit 5b42f5c）：24 条断言没有被验证，其中 9 条**没有任何一次被验证的记录**。
+已连续 16 份证据不完整；上一份完整通过的证据：commit 15c0346（2026-11-30T11:36:20Z）。
 （无法逐条对比「没有执行到的断言」：上一份完整证据是 M66 之前生成的，没有记录通过了哪些断言。）
 
 | 没有被验证的断言 | 套件 | 上一次被验证 | 此后改动产品代码的提交 | 连续未验证的运行 |
 | --- | --- | --- | --- | --- |
-| G10 Stop 先确认：点对话框里的「停止」→ stopped（沙箱停在 suspended，没有 Stop 可点） | m30-gui-app | **从未** | — | 24 |
-| L9 resume 在 0ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手） | m46-control-loss | **从未** | — | 10 |
-| L9 报错保留了握手停在哪一步（resuming/notConnected） | m46-control-loss | **从未** | — | 10 |
-| L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连 | m46-control-loss | **从未** | — | 10 |
-| L9 沙箱被标为 failed（不再停在 resuming） | m46-control-loss | **从未** | — | 10 |
-| L9 ps 带上了原因 | m46-control-loss | **从未** | — | 10 |
-| L9 之后的请求 0ms 内以 DBX-GUEST-CONTROL-LOST 失败 | m46-control-loss | **从未** | — | 10 |
-| L9 再次 resume 被拒绝 | m46-control-loss | **从未** | — | 10 |
-| L9 restart 重建出一台可用的新沙箱 | m46-control-loss | **从未** | — | 10 |
-| M57 resume 之后 VM 进程回来了 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 原始快照可恢复 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 恢复后状态 running | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 恢复后可以打开新终端（suspend 前的终端没有占住 pty） | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 恢复后状态保持且 uid 仍 65534（权限未复活） | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 二次 suspend 成功 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 二次 resume 成功 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 15 |
-| 同域恢复成功 | m23-domains | commit 15c0346（2026-11-30） | 10 | 15 |
-| B resume 后 exec 正常 | m24-concurrency | commit 15c0346（2026-11-30） | 10 | 15 |
-| CLI sweep 持续并发下 3 轮 suspend/resume 全部成功 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 15 |
-| 循环之后 exec 正常 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 15 |
-| 快照目录除两份植入的在途文件外无残留 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 15 |
-| G10 Resume：恢复为 running，之后 exec 正常 | m30-gui-app | commit 15c0346（2026-11-30） | 10 | 15 |
-| P4 resume 后数据仍在（恢复路径的临时文件走了新的写入方式） | m35-permissions | commit 15c0346（2026-11-30） | 10 | 15 |
-| P4 resume 后快照目录为空（无遗留的解密临时文件） | m35-permissions | commit 15c0346（2026-11-30） | 10 | 15 |
+| G10 Stop 先确认：点对话框里的「停止」→ stopped（沙箱停在 suspended，没有 Stop 可点） | m30-gui-app | **从未** | — | 25 |
+| L9 resume 在 0ms 后以 DBX-RESUME-NO-HANDSHAKE 失败（说明了 VM 已恢复、guest 没有重新握手） | m46-control-loss | **从未** | — | 11 |
+| L9 报错保留了握手停在哪一步（resuming/notConnected） | m46-control-loss | **从未** | — | 11 |
+| L9 daemon 日志里的 console 结尾显示 guest 确实发现了断连、但没有重连 | m46-control-loss | **从未** | — | 11 |
+| L9 沙箱被标为 failed（不再停在 resuming） | m46-control-loss | **从未** | — | 11 |
+| L9 ps 带上了原因 | m46-control-loss | **从未** | — | 11 |
+| L9 之后的请求 0ms 内以 DBX-GUEST-CONTROL-LOST 失败 | m46-control-loss | **从未** | — | 11 |
+| L9 再次 resume 被拒绝 | m46-control-loss | **从未** | — | 11 |
+| L9 restart 重建出一台可用的新沙箱 | m46-control-loss | **从未** | — | 11 |
+| M57 resume 之后 VM 进程回来了 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 原始快照可恢复 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 恢复后状态 running | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 恢复后可以打开新终端（suspend 前的终端没有占住 pty） | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 恢复后状态保持且 uid 仍 65534（权限未复活） | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 二次 suspend 成功 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 二次 resume 成功 | m20-persistence | commit 15c0346（2026-11-30） | 10 | 16 |
+| 同域恢复成功 | m23-domains | commit 15c0346（2026-11-30） | 10 | 16 |
+| B resume 后 exec 正常 | m24-concurrency | commit 15c0346（2026-11-30） | 10 | 16 |
+| CLI sweep 持续并发下 3 轮 suspend/resume 全部成功 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 16 |
+| 循环之后 exec 正常 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 16 |
+| 快照目录除两份植入的在途文件外无残留 | m27-cli-instance | commit 15c0346（2026-11-30） | 10 | 16 |
+| G10 Resume：恢复为 running，之后 exec 正常 | m30-gui-app | commit 15c0346（2026-11-30） | 10 | 16 |
+| P4 resume 后数据仍在（恢复路径的临时文件走了新的写入方式） | m35-permissions | commit 15c0346（2026-11-30） | 10 | 16 |
+| P4 resume 后快照目录为空（无遗留的解密临时文件） | m35-permissions | commit 15c0346（2026-11-30） | 10 | 16 |
 
 **如何读这张表**
 
