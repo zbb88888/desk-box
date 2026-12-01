@@ -1,5 +1,7 @@
 # M64：resume 之后 guest 不重新握手——沙箱标为 failed，不再永远停在 resuming
 
+> **M75 更新**：屏幕解锁后，L9 在真机上跑通了（11 项通过）。核心路径已验证。测试脚本里有一处解析写错（restart 的输出格式），已改；另发现 resume 之后 console 输出到不了宿主（未修复，见 `m75-bound-guest-driven-host-state.md` §6）。
+
 状态：**代码已写、单元测试通过，真机路径尚未验证**（屏幕锁定，VZ 拒绝恢复 VM 状态；这一条需要一次真实的 resume）。
 `BuildRevision.current` 59 → 64。
 关联 `m59-soak-all-suites-and-console-tail.md` §3（resume 偶发超时，原因未知）、`m45`（failed 沙箱的界面与 Restart）。
