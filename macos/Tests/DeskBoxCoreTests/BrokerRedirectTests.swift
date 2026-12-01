@@ -20,7 +20,8 @@ final class BrokerRedirectTests: XCTestCase {
     private func broker(hosts: [String] = ["127.0.0.1"], cap: UInt64 = 65_536, tokens: [String: String] = [:],
                         resolver: @escaping @Sendable (String) -> [String] = { _ in [] },
                         credentialSchemes: Set<String> = ["http"]) -> BrokerService {
-        BrokerService(policy: BrokerPolicy(allowedHosts: hosts, allowedSchemes: ["http"], maxResponseBytes: cap),
+        // 本地测试服务监听在随机端口上：把它放进允许的端口（缺省只允许 80 / 443）。
+        BrokerService(policy: BrokerPolicy(allowedHosts: hosts, allowedSchemes: ["http"], maxResponseBytes: cap, allowedPorts: [Int(server.port)]),
                       credentials: CredentialBroker(tokenByHost: tokens), resolver: resolver, credentialSchemes: credentialSchemes)
     }
     private func url(_ path: String, host: String = "127.0.0.1") -> URL { URL(string: "http://\(host):\(server.port)\(path)")! }
@@ -94,7 +95,7 @@ final class BrokerRedirectTests: XCTestCase {
     /// M73：缺省只在 https 上注入凭据——策略放行了明文 http 时，凭据也不会在明文连接上发出去。
     func testCredentialsAreNotSentOverPlaintextByDefault() async throws {
         server.route("/ok") { _ in .init(status: 200, body: "hello") }
-        let b = BrokerService(policy: BrokerPolicy(allowedHosts: ["127.0.0.1"], allowedSchemes: ["http"]),
+        let b = BrokerService(policy: BrokerPolicy(allowedHosts: ["127.0.0.1"], allowedSchemes: ["http"], allowedPorts: [Int(server.port)]),
                               credentials: CredentialBroker(tokenByHost: ["127.0.0.1": "Bearer TOP-SECRET"]), resolver: { _ in [] })
         let (data, _) = try await b.fetch(url("/ok"))
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "hello", "请求本身照常放行")
@@ -112,6 +113,25 @@ final class BrokerRedirectTests: XCTestCase {
         server.route("/missing") { _ in .init(status: 404, body: "no") }
         await assertThrows(broker(), url("/missing")) { $0 == .badStatus(404) }
         await assertThrows(broker(), url("/x", host: "localhost")) { if case .policyDenied = $0 { return true }; return false }
+    }
+
+    /// M77：跳转到同一个主机的另一个端口——端口不在允许之列就不跟随。
+    func testRedirectToAnotherPortOfAnAllowlistedHostIsDenied() async throws {
+        let other = LoopbackHTTPServer()
+        defer { other.stop() }
+        other.route("/admin") { _ in .init(status: 200, body: "admin-panel") }
+        let otherPort = other.port
+        server.route("/go") { _ in .init(status: 302, headers: ["Location": "http://127.0.0.1:\(otherPort)/admin"]) }
+        do {
+            let (data, _) = try await broker().fetch(url("/go"))
+            XCTFail("跟随了跳转，拿到了：\(String(decoding: data, as: UTF8.self))")
+        } catch let error as BrokerError {
+            guard case .redirectDenied(let reason) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(reason.contains("端口不允许"), reason)
+        }
+        XCTAssertEqual(other.requestedPaths, [], "另一个端口上的服务一个请求都不该收到")
+        // 直接请求那个端口同样被拒绝。
+        await assertThrows(broker(), URL(string: "http://127.0.0.1:\(otherPort)/admin")!) { if case .policyDenied = $0 { return true }; return false }
     }
 
     func testOversizedResponseIsCutOffAtTheCap() async throws {

@@ -69,6 +69,14 @@ if [ "$BV" -ge 3 ]; then
   sleep 0.5
   grep -q 'broker: fetch failed host=not-allowed.invalid' "$DAEMON_LOG" && pass "B1 被策略拒绝的请求在宿主日志里留痕（只记主机名）" || fail "B1 宿主日志里没有 broker 失败记录"
 
+  # ---------- B8（M77）：allowlist 里的主机的别的端口、带用户名 / 密码的 URL ----------
+  # 策略门在发请求之前就拒绝，不需要网络。example.com 在 allowlist 里。
+  x 8 'brokerreq https://example.com:8443/admin; echo "rc=$?"'
+  grep -q '^rc=8$' "$O" && grep -q '端口不允许' "$E" && pass "B8 allowlist 内主机的非缺省端口被拒绝（example.com:8443）" || fail "B8 端口：out=[$(cat "$O")] err=[$(head -c 200 "$E")]"
+  x 8 'brokerreq https://someone:secret@example.com/; echo "rc=$?"'
+  grep -q '^rc=8$' "$O" && grep -q '用户名' "$E" && pass "B8 带用户名 / 密码的 URL 被拒绝" || fail "B8 userinfo：out=[$(cat "$O")] err=[$(head -c 200 "$E")]"
+  ! grep -q 'secret' "$DAEMON_LOG" && pass "B8 URL 里的密码没有进宿主日志" || fail "B8 宿主日志里出现了 URL 里的密码"
+
   # ---------- B4：SIGPIPE 的默认行为没有被继承走 ----------
   x 8 'seq 1 200000 | head -n 1; echo "pipe-rc=$?"'
   [ "$RC" = 0 ] && [ "$(cat "$O")" = "$(printf '1\npipe-rc=0')" ] && [ ! -s "$E" ] \

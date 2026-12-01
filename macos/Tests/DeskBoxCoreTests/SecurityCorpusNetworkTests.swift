@@ -126,6 +126,36 @@ final class SecurityCorpusNetworkTests: XCTestCase {
         }
     }
 
+    /// M77：端口与 URL 里的用户名 / 密码。
+    func testPortsAndUserinfo() {
+        // 缺省：只有 scheme 的缺省端口。
+        for ok in ["https://api.example.com/", "https://api.example.com:443/x", "https://API.Example.com:443/"] {
+            XCTAssertTrue(decision(ok).isAllowed, ok)
+        }
+        for denied in ["https://api.example.com:8443/", "https://api.example.com:22/", "https://api.example.com:80/", "https://api.example.com:6379/", "https://api.example.com:0/"] {
+            XCTAssertFalse(decision(denied).isAllowed, denied)
+        }
+        // 策略里写明了端口：按写明的来（写明之后缺省端口不再自动包含）。
+        let custom = BrokerPolicy(allowedHosts: ["api.example.com"], allowedSchemes: ["https"], allowedPorts: [8443])
+        XCTAssertTrue(custom.decision(for: URL(string: "https://api.example.com:8443/")!).isAllowed)
+        XCTAssertFalse(custom.decision(for: URL(string: "https://api.example.com/")!).isAllowed)
+        // 明文 http 的缺省端口是 80，不是 443。
+        let plain = BrokerPolicy(allowedHosts: ["api.example.com"], allowedSchemes: ["http", "https"])
+        XCTAssertTrue(plain.decision(for: URL(string: "http://api.example.com/")!).isAllowed)
+        XCTAssertFalse(plain.decision(for: URL(string: "http://api.example.com:443/")!).isAllowed)
+        // 用户名 / 密码。
+        for sneaky in ["https://user:pass@api.example.com/", "https://user@api.example.com/", "https://:pass@api.example.com/",
+                       "https://api.example.com@evil.example.net/", "https://evil.example.net%2f@api.example.com/"] {
+            XCTAssertFalse(decision(sneaky).isAllowed, sneaky)
+        }
+        // 旧的策略文件（没有 allowedPorts 字段）照常解码，行为是缺省端口。
+        let legacy = try? JSONDecoder().decode(BrokerPolicy.self, from: Data(#"{"allowedHosts":["api.example.com"],"allowedSchemes":["https"],"maxResponseBytes":1024}"#.utf8))
+        XCTAssertNotNil(legacy)
+        XCTAssertNil(legacy?.allowedPorts)
+        XCTAssertTrue(legacy?.decision(for: URL(string: "https://api.example.com/")!).isAllowed ?? false)
+        XCTAssertFalse(legacy?.decision(for: URL(string: "https://api.example.com:8443/")!).isAllowed ?? true)
+    }
+
     // MARK: redirect
 
     func testRedirectToNonAllowlistedHostIsDenied() {

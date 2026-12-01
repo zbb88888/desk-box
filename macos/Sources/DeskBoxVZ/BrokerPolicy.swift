@@ -6,11 +6,26 @@ public struct BrokerPolicy: Sendable, Equatable, Codable {
     public let allowedHosts: [String]
     public let allowedSchemes: [String]
     public let maxResponseBytes: UInt64
+    /// M77：允许的端口。缺省（策略文件里不写）= 只允许 scheme 的缺省端口（https 443、http 80）。
+    /// 此前 allowlist 只看主机名：放行了 `example.com`，就等于放行了它的每一个端口——
+    /// 同一台主机上别的服务（管理端口、内部 API）也在其中。
+    public let allowedPorts: [Int]?
 
-    public init(allowedHosts: [String], allowedSchemes: [String] = ["https"], maxResponseBytes: UInt64 = 65_536) {
+    public init(allowedHosts: [String], allowedSchemes: [String] = ["https"], maxResponseBytes: UInt64 = 65_536,
+                allowedPorts: [Int]? = nil) {
         self.allowedHosts = allowedHosts
         self.allowedSchemes = allowedSchemes
         self.maxResponseBytes = maxResponseBytes
+        self.allowedPorts = allowedPorts
+    }
+
+    /// scheme 的缺省端口。
+    public static func defaultPort(forScheme scheme: String) -> Int? {
+        switch scheme {
+        case "https": return 443
+        case "http": return 80
+        default: return nil
+        }
     }
 
     public static func load(from url: URL) throws -> BrokerPolicy {
@@ -38,6 +53,20 @@ public struct BrokerPolicy: Sendable, Equatable, Codable {
         }
         guard allowedHosts.contains(host) else {
             return .deny(reason: "host 不在 allowlist: \(host)")
+        }
+        // M77：URL 里的用户名 / 密码（`https://user:pass@host/`）。网络库会把它变成一条 Authorization 头发出去——
+        // 沙箱借此可以在宿主的出站请求里塞进任意的 Basic 凭据，覆盖掉 broker 本来要注入的那一条。
+        guard url.user == nil, url.password == nil else {
+            return .deny(reason: "URL 不允许带用户名 / 密码")
+        }
+        // M77：端口。
+        let defaultPort = Self.defaultPort(forScheme: scheme)
+        guard let port = url.port ?? defaultPort else {
+            return .deny(reason: "端口不明")
+        }
+        let permitted = allowedPorts ?? defaultPort.map { [$0] } ?? []
+        guard permitted.contains(port) else {
+            return .deny(reason: "端口不允许: \(port)")
         }
         if let addresses = resolvedAddresses, !addresses.isEmpty {
             for address in addresses where Self.isPrivateOrLoopback(address) {
