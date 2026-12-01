@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M74 CI lint 与被掩盖的失败](design/m74-ci-lint-and-hidden-failures.md)：工作流 lint；最近 50 次「成功」的 CI 里 19 次单元测试其实失败过；确认 CI 现在会变红。
 - [M73 CI 的测试步骤与 broker 地址判定](design/m73-ci-never-failed-on-tests-and-broker-addresses.md)：CI 的单元测试步骤此前从不会失败（已修）；broker 的环回 / 内网判定按字节；凭据不在明文连接上发送。
 - [M72 broker 的跳转](design/m72-broker-redirects.md)：broker 此前自动跟随跳转，allowlist 内的主机可以把请求带到 allowlist 之外（含宿主环回 / 内网）；现在逐跳重新过策略门。
 - [M71 OCI 校验与凭据域 ID](design/m71-oci-gid-domain-id-and-core-hardening.md)：OCI 校验补上 gid 与控制字符；凭据域 ID 只接受 ASCII；核心库里一处越界崩溃。

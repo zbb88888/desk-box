@@ -338,6 +338,30 @@ print("BAD=%d" % bad)
 PY
 grep -q '^BAD=0$' "$SCRATCH/skip-lint.out" && pass "每条锁屏跳过都对应同一脚本里的一条通过断言（标签一致）" || fail "锁屏跳过与通过断言的标签对不上：$(grep -v '^BAD=' "$SCRATCH/skip-lint.out" | head -4 | tr '\n' '|')"
 
+# C16（M74）：CI 工作流里不能有「带管道而没有 pipefail」的步骤。
+LINT="$ROOT/scripts/lint-ci-workflow.py"; WF="$ROOT/../.github/workflows/ci.yml"
+python3 "$LINT" "$WF" >"$SCRATCH/ci-lint.out" 2>&1 && pass "CI 工作流：没有「失败了也不会让步骤失败」的管道" || fail "CI 工作流：$(head -3 "$SCRATCH/ci-lint.out" | tr '\n' '|')"
+cat > "$SCRATCH/bad-ci.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: silently green
+        run: |
+          cd macos
+          swift test 2>&1 | tee test.log
+      - name: fine
+        run: |
+          set -o pipefail
+          swift build 2>&1 | tail -5
+          VALUE=$(printf 'x|y' | tr '|' ' ')
+          echo "$VALUE" | grep -q x || true
+      - name: single line
+        run: ./run.sh | tee out.log
+YML
+python3 "$LINT" "$SCRATCH/bad-ci.yml" >"$SCRATCH/bad-lint.out" 2>&1 && LRC=0 || LRC=$?
+[ "$LRC" = 1 ] && [ "$(grep -c '管道没有 pipefail' "$SCRATCH/bad-lint.out")" = 2 ] && grep -q 'swift test 2>&1 | tee' "$SCRATCH/bad-lint.out" && grep -q './run.sh | tee' "$SCRATCH/bad-lint.out" \
+  && pass "CI lint：抓到没有 pipefail 的两处（多行块与单行各一），不误报有 pipefail 的块、命令替换与引号里的竖线" || fail "CI lint 结果不对（rc=$LRC）：$(tr '\n' '|' < "$SCRATCH/bad-lint.out")"
+
 LEFT=$(ls -d /tmp/dbx-st-* 2>/dev/null | tr '\n' ' ')
 [ -z "$LEFT" ] && pass "无 /tmp/dbx-st-* 残留" || { fail "残留：$LEFT"; rm -rf /tmp/dbx-st-*; }
 

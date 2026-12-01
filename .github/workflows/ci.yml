@@ -20,6 +20,9 @@ jobs:
         run: |
           (sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer) || \
           (sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer) || true
+      # M74：工作流自身的检查——带管道而没有 pipefail 的步骤（失败了也不会让 job 失败）。
+      - name: Lint CI workflow
+        run: python3 macos/scripts/lint-ci-workflow.py .github/workflows/ci.yml
       - name: swift test
         run: |
           # M73：必须 pipefail。此前这一步是 `swift test | tee`，而缺省的 shell 不带 pipefail——
@@ -210,6 +213,7 @@ jobs:
           swift build 2>&1 | tail -5
       - name: Generate idempotent test key + policy anchor
         run: |
+          set -o pipefail      # M74：下面有 `swift build | tail`——构建失败的话后面的步骤会拿着旧的二进制继续跑
           cd macos
           ./.build/debug/dbx-poc gen-guest-sign-key --output-key /tmp/idem-sign-key.local >/dev/null
           DEV_PRIV=$(sed 's/private://' /tmp/idem-sign-key.local | tr -d '[:space:]')
