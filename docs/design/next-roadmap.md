@@ -78,6 +78,7 @@
 | M75 ✅ | **由 guest 的帧驱动增长的宿主状态加上限**：终端事件、同步确认、broker 并发、审计记录（后者不需要恶意 guest 也会让 daemon 内存一直涨）；一次 8 秒的洪水让 daemon 涨 486MiB → 12MiB | INV-08（宿主可用性） | S | 已完成（真机含修复前对照）。见 `m75-bound-guest-driven-host-state.md` |
 | M76 ✅ | resume 之后 console 继续有输出（console 改用 `serialPorts`；此前恢复出来的 VM 里 guest 的 console 输出到不了宿主） | INV-08 / INV-10 | S | 已完成（真机，改动前后对照）。见 `m76-console-survives-resume.md` |
 | M77 ✅ | broker：allowlist 限定端口（缺省只有 scheme 的缺省端口）；拒绝带用户名 / 密码的 URL | INV-04 | S | 已完成（单元测试含变异 + 真机 E2E）。见 `m77-broker-ports-and-userinfo.md` |
+| M78 ✅ | 全套件满载循环；确认对话框的「确认」可能被程序性误触发（一次没人点过的 `rm` 被提交）——`ConfirmationGate`：按对话框标识 + 出现 0.4 秒内不算数；测试的时间阈值改量「发出 ⌘Q 之后」 | INV-08 | S | 代码已完成（变异体不加负载必现）；修复后的满载循环与全量回归待补。见 `m78-confirmation-gate.md` |
 | M39 | 真实点击与剩余界面 | —（产品面） | M | 评估需要辅助功能授权的真实点击测试（需你确认）；Manifests 面板、菜单栏弹窗；终端对 `\r` 重绘的处理 |
 | M22b | 真机公证 | —（发布面） | S | 阻塞于 Developer ID 证书 |
 

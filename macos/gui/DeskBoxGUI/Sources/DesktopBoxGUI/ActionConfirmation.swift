@@ -23,6 +23,36 @@ struct ConfirmationPrompt: Equatable, Identifiable {
     }
 }
 
+/// M78：「确认」这个动作到底算不算数。
+///
+/// 确认对话框是 SwiftUI 的 `.alert`。它把「对话框以哪个按钮结束」映射回按钮的动作——而这个映射
+/// 在对话框被程序收起、或者两个对话框紧挨着出现的时候并不可靠：满载循环里抓到过，
+/// 上一个对话框的收尾回调落在了**下一个**刚登记的确认上，而且触发的是「确认」那个按钮的动作——
+/// 一次没有人点过的移除被提交了出去（M56 里「退出时 daemon 收到过一次 rm」是同一类）。
+/// 所以按钮的动作不直接执行，先过这道闸。
+enum ConfirmationGate {
+    /// 对话框出现之后至少这么久，「确认」才算数。人做不到在这个时间内读完并点下去；
+    /// 程序性的误触发（上面说的那种）都发生在对话框出现后的几毫秒内。
+    static let minimumVisibleSeconds: TimeInterval = 0.4
+
+    enum Verdict: Equatable {
+        /// 执行。
+        case execute
+        /// 这次确认不算数，并且把待确认的操作取消掉（安全的一侧：用户需要的话再点一次）。
+        case cancel
+        /// 这次回调与当前待确认的操作无关（是别的对话框的）：什么都不动。
+        case ignore
+    }
+
+    static func verdict(pendingID: String?, expectedID: String?, shownAt: Date?, now: Date, quitting: Bool) -> Verdict {
+        guard let pendingID else { return .ignore }
+        if let expectedID, expectedID != pendingID { return .ignore }
+        if quitting { return .cancel }
+        guard let shownAt, now.timeIntervalSince(shownAt) >= minimumVisibleSeconds else { return .cancel }
+        return .execute
+    }
+}
+
 enum ActionConfirmation {
     /// 需要确认的行内操作返回提示；可以撤销 / 没有损失的操作返回 nil（直接执行）。
     static func prompt(for action: SandboxAction, sandboxId: String, state: String) -> ConfirmationPrompt? {

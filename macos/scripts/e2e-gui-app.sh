@@ -205,7 +205,9 @@ LAG2=$(field "$R2" maxMainThreadLagMs); LAG2=${LAG2%.*}
   || fail "G5 主线程被卡住 ${LAG2:-?}ms（探活又回到主线程了？）"
 assert_quit "G5 daemon 无响应时的 ⌘Q" "$R2"
 # 计划 8s 后发 ⌘Q；若主线程被卡，定时器本身也会被拖后。
-[ "$G5_MS" -lt 11000 ] && pass "G5 从启动到退出 ${G5_MS}ms（计划 8000ms 发 ⌘Q，无明显拖延）" || fail "G5 退出被拖延到 ${G5_MS}ms"
+# M78：同 G15——量「发出 ⌘Q 到开始退出」，不把 App 启动的时间算进去。
+G5_QUIT_MS=$(cat "$R2.quit-ms" 2>/dev/null || echo "")
+[ -n "$G5_QUIT_MS" ] && [ "$G5_QUIT_MS" -lt 3000 ] && pass "G5 ⌘Q 发出之后 ${G5_QUIT_MS}ms 开始退出（无明显拖延；从启动到退出共 ${G5_MS}ms）" || fail "G5 退出被拖延：⌘Q 之后 ${G5_QUIT_MS:-?}ms（从启动到退出 ${G5_MS}ms）"
 kill -0 "$FAKE" 2>/dev/null && [ -S "$DEFAULT_SOCK" ] && [ "$(stat -f '%i' "$DEFAULT_SOCK")" = "$INODE_BEFORE" ] \
   && pass "G5 GUI 没有删除/替换无响应 daemon 的 socket" || fail "G5 socket 被 GUI 动过"
 grep -q "dbx-poc" "$R2.stdout" 2>/dev/null; pgrep -f "$APP/Contents/MacOS/dbx-poc daemon" >/dev/null \
@@ -291,7 +293,10 @@ HOW=$(cat "$R12.terminated" 2>/dev/null); LEVEL=$(cat "$R12.quitlevel" 2>/dev/nu
 [ "$GUI_RC" = 0 ] && { [ "$HOW" = terminate ] || [ "$HOW" = forced ]; } \
   && pass "G15 App 仍然退出了（rc=0，退出方式=$HOW，用到第 $LEVEL 级兜底）" || fail "G15 App 没有退出：rc=$GUI_RC 退出方式=${HOW:-none} level=${LEVEL:-?} phase=$(field "$R12" phase)"
 [ "${LEVEL:-1}" -ge 2 ] && pass "G15 第 1 级确实没有起作用（走到了第 $LEVEL 级）" || fail "G15 场景无效：第 1 级就收起了 sheet（level=$LEVEL）"
-[ "$G15_MS" -lt 9000 ] && pass "G15 从启动到退出 ${G15_MS}ms（计划 4000ms 发 ⌘Q；兜底在 2 秒左右完成）" || fail "G15 退出被拖延到 ${G15_MS}ms"
+# M78：量的是「发出 ⌘Q 到进程开始退出」，不含 App 启动。此前量的是从启动到退出的总时间，
+# 机器忙时启动本身就慢，这一项偶发失败（满载循环 14 次里 2 次）——而兜底其实没有变慢。
+QUIT_MS=$(cat "$R12.quit-ms" 2>/dev/null || echo "")
+[ -n "$QUIT_MS" ] && [ "$QUIT_MS" -lt 6000 ] && pass "G15 兜底在发出 ⌘Q 之后 ${QUIT_MS}ms 完成（设计上约 2.5 秒；从启动到退出共 ${G15_MS}ms）" || fail "G15 兜底耗时 ${QUIT_MS:-?}ms（从启动到退出 ${G15_MS}ms）"
 
 # ================= G9：sheet 打开时的 quit AppleEvent =================
 R6="$E2E_WORK/report-6.json"
@@ -477,6 +482,11 @@ PY
 step_ok confirm-dialog-on-screen && step_ok confirm-dialog-buttons && [ "$(field "$R11" sheetAttachedBeforeQuit)" = True ] \
   && pass "G14 对照：发 ⌘Q 时「移除沙箱」的确认对话框开着（按钮：$(step_detail confirm-dialog-buttons)）" || fail "G14 场景无效：$(tr '\n' '|' < "$E2E_WORK/flow.out" | cut -c1-200) sheet=$(field "$R11" sheetAttachedBeforeQuit)"
 step_ok confirm-back-to-back && pass "G14 收起一个确认后立刻登记下一个：第二个确认留得住（上一个对话框晚到的收起回调不会取消它）" || fail "G14 背靠背确认：$(step_detail confirm-back-to-back)"
+case "$(step_detail confirm-too-fast-is-ignored)" in
+  "clicked within the gate") step_ok confirm-too-fast-is-ignored && pass "G14 对话框一出现就被「点」了确认（比人快得多）：不算数——什么都没有提交，待确认的操作被取消" || fail "G14 过快的确认：$(step_detail confirm-too-fast-is-ignored)" ;;
+  "not exercised"*) skip_na "G14 过快的确认不算数" "这一次对话框出现得比 300ms 晚，没有点到；由 ActionConfirmationTests 覆盖" ;;
+  *) fail "G14 过快的确认：$(step_detail confirm-too-fast-is-ignored)" ;;
+esac
 step_ok confirm-return-is-not-destructive && pass "G14 回车不是「移除」（$(step_detail confirm-return-is-not-destructive)）" || fail "G14 回车会执行不可撤销的操作：$(step_detail confirm-return-is-not-destructive)"
 step_ok confirm-escape-cancels && pass "G14 Esc 取消对话框（按回车之后：$(step_detail confirm-return-pressed)）" || fail "G14 Esc：$(step_detail confirm-escape-cancels)"
 assert_quit "G14 确认对话框开着时的 ⌘Q" "$R11"

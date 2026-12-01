@@ -44,6 +44,7 @@
 - [M17 Menubar Polish](design/m17-menubar-polish.md)：菜单栏沙箱动作、@AppStorage 偏好、daemon autostart。
 - [M18 Guest 内核纵深](design/m18-guest-kernel-hardening.md)：Landlock 路径白名单 + seccomp-bpf deny-list，fail-closed 串联 exec 硬化。
 - [M19 安全证据 corpus](design/m19-security-corpora.md)：INV-03/04/05/06 四套 corpus + 证据 JSON + CI job。
+- [M78 确认对话框的闸](design/m78-confirmation-gate.md)：确认对话框的「确认」此前可能被程序性地误触发；现在按对话框标识并要求对话框至少出现 0.4 秒。
 - [M77 broker 的端口与 userinfo](design/m77-broker-ports-and-userinfo.md)：allowlist 此前不限端口；带用户名 / 密码的 URL 现在被拒绝。
 - [M76 resume 之后的 console](design/m76-console-survives-resume.md)：此前 resume 之后 Console 不再更新；改用串口形式的 console 设备。
 - [M75 guest 驱动的宿主状态加上限](design/m75-bound-guest-driven-host-state.md)：不停发帧的 guest（或者只是输出很多的终端）此前会让常驻 daemon 的内存无限增长。

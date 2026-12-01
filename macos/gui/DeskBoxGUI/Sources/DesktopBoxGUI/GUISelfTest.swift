@@ -55,6 +55,8 @@ final class GUISelfTest: @unchecked Sendable {
     private var flowStarted = false
     private var flowSteps: [[String: Any]] = []
     private var quitFired = false
+    /// M78：发出退出请求的时刻——退出花了多久从这里量起（不含 App 启动的时间）。
+    private var quitFiredAt: Date?
     private var modalDiagnostics = "open panel still up"
     private var modalKind = "openPanel"
 
@@ -143,6 +145,7 @@ final class GUISelfTest: @unchecked Sendable {
     private func fireCommandQ() {
         guard !quitFired else { return }
         quitFired = true
+        quitFiredAt = Date()
         var target: NSWindow? = nil
         if isDisplayScenario { target = focusDisplayView() }
         if scenario == "sheet" || scenario == "sheet-stuck" || scenario == "confirm" { target = NSApp.windows.first { $0.sheetParent != nil } }
@@ -286,14 +289,15 @@ final class GUISelfTest: @unchecked Sendable {
 
     /// 点对话框里标题为 `title` 的按钮（`performClick`：走按钮自己的 target/action，与鼠标点击同一条路）。
     @MainActor
-    private func clickSheetButton(_ title: String) -> Bool {
+    private func clickSheetButton(_ title: String, immediately: Bool = false) -> Bool {
         guard let button = sheetButtons().first(where: { $0.title == title }), button.isEnabled else { return false }
         // M58：不在这里直接 performClick。点击会收起对话框，AppKit 在其中嵌套运行 runloop 做收起动画；
         // 而自检的流程本身跑在主队列的一个任务里——嵌套的 runloop 不会再服务主队列，动画一旦需要主队列上的
         // 一步就永远等不到，主线程卡住（满载时抓到过：主线程 55 秒没有响应）。真实的点击来自事件循环，
         // 不在主队列任务里。这里用 runloop 定时器触发，与真实点击处在同样的位置；调用方随后等结果。
         let boxed = UncheckedButton(button)
-        let timer = Timer(timeInterval: 0, repeats: false) { _ in
+        // M78：对话框出现之后不到 0.4 秒的「确认」不算数（ConfirmationGate）；人也不会点得这么快。
+        let timer = Timer(timeInterval: immediately ? 0 : 0.5, repeats: false) { _ in
             MainActor.assumeIsolated { boxed.button.performClick(nil) }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -357,6 +361,33 @@ final class GUISelfTest: @unchecked Sendable {
             return step("confirm-back-to-back", false, "第二个确认没有留住：pending=\(String(describing: viewModel.pendingConfirmation?.id)) 对话框按钮=\(sheetButtons().map(\.title))")
         }
         step("confirm-back-to-back", true)
+
+        // M78：对话框一出现就点「移除」（比人快得多）——不算数：什么都没有提交，待确认的操作被取消。
+        // 这模拟的是抓到过的那种误触发：别的对话框的收尾回调落在刚登记的确认上。
+        _ = clickSheetButton("取消")
+        guard await waitUntil(5, { viewModel.pendingConfirmation == nil && self.sheetButtons().isEmpty }) else {
+            return step("confirm-too-fast-is-ignored", false, "准备阶段：上一个对话框没有收起")
+        }
+        let third = "5E1F7E57-0000-4000-8000-000000000003"
+        viewModel.request(.rm, sandboxId: third, daemonManager: daemonManager)
+        var clickedFast = false
+        for _ in 0..<60 {       // 最多等 300ms：按钮一出现就点
+            if clickSheetButton("移除", immediately: true) { clickedFast = true; break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(900))
+        if clickedFast {
+            guard viewModel.submittedKinds.isEmpty, viewModel.pendingConfirmation == nil else {
+                return step("confirm-too-fast-is-ignored", false, "submitted=\(viewModel.submittedKinds) pending=\(String(describing: viewModel.pendingConfirmation?.id))")
+            }
+            step("confirm-too-fast-is-ignored", true, "clicked within the gate")
+        } else {
+            // 对话框 300ms 内没有出现（机器太忙）：这一项这次没法测，不算失败。
+            viewModel.cancelPending()
+            step("confirm-too-fast-is-ignored", true, "not exercised: dialog appeared too late")
+        }
+        viewModel.request(.rm, sandboxId: id, daemonManager: daemonManager)
+        guard await waitUntil(6, { !self.sheetButtons().isEmpty }) else { return step("confirm-too-fast-is-ignored", false, "对话框没有再出现") }
 
         // M55：键盘。回车不能是「移除」（不可撤销的操作不该是默认按钮）；Esc 取消。
         func keys(_ title: String) -> String {
@@ -854,6 +885,10 @@ final class GUISelfTest: @unchecked Sendable {
     func noteTerminating(path: AppQuit.Path) {
         FileManager.default.createFile(atPath: terminatedMarkerPath, contents: Data("\(path.rawValue)\n".utf8))
         // M61：这次退出用到了第几级兜底。
+        if let quitFiredAt {
+            let elapsed = Int(Date().timeIntervalSince(quitFiredAt) * 1000)
+            FileManager.default.createFile(atPath: reportPath + ".quit-ms", contents: Data("\(elapsed)\n".utf8))
+        }
         let level = MainActor.assumeIsolated { AppQuit.levelReached }
         FileManager.default.createFile(atPath: reportPath + ".quitlevel", contents: Data("\(level)\n".utf8))
         // M56：退出那一刻，这个进程提交过哪些请求。

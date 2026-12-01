@@ -62,11 +62,77 @@ final class ActionConfirmationTests: XCTestCase {
         let model = SandboxViewModel(client: DaemonSocketClient(sockPath: "/nonexistent/dbx.sock"))
         model.request(.rm, sandboxId: "A", daemonManager: nil)
         let done = expectation(description: "submitted")
-        model.confirmPending(daemonManager: nil) { result in
+        model.confirmPending(now: Date().addingTimeInterval(1), daemonManager: nil) { result in
             // 连不上：说明请求确实发了出去。
             if case .failure = result { done.fulfill() }
         }
         XCTAssertNil(model.pendingConfirmation, "确认之后立刻清掉，不会被执行两次")
         wait(for: [done], timeout: 10)
+    }
+
+    // MARK: M78 ConfirmationGate
+
+    func testGateVerdicts() {
+        let shown = Date(timeIntervalSince1970: 1_000)
+        func verdict(pending: String? = "rm:A", expected: String? = "rm:A", after: TimeInterval = 1, quitting: Bool = false) -> ConfirmationGate.Verdict {
+            ConfirmationGate.verdict(pendingID: pending, expectedID: expected, shownAt: shown, now: shown.addingTimeInterval(after), quitting: quitting)
+        }
+        XCTAssertEqual(verdict(), .execute)
+        XCTAssertEqual(verdict(expected: nil), .execute, "不带标识的调用（测试 / 旧调用点）按当前的算")
+        // 对话框出现后不到 0.4 秒：不算数，并取消。
+        XCTAssertEqual(verdict(after: 0.0), .cancel)
+        XCTAssertEqual(verdict(after: 0.39), .cancel)
+        XCTAssertEqual(verdict(after: 0.41), .execute)
+        // 别的对话框的回调：什么都不动。
+        XCTAssertEqual(verdict(expected: "stop:B"), .ignore)
+        XCTAssertEqual(verdict(expected: "stop:B", after: 0.0), .ignore, "不相干的回调连「取消」都不触发")
+        XCTAssertEqual(verdict(pending: nil), .ignore)
+        // 正在退出：取消。
+        XCTAssertEqual(verdict(quitting: true), .cancel)
+        XCTAssertEqual(ConfirmationGate.verdict(pendingID: "rm:A", expectedID: "rm:A", shownAt: nil, now: shown, quitting: false), .cancel,
+                       "不知道什么时候出现的：不执行")
+    }
+
+    func testTooFastConfirmationSubmitsNothingAndCancels() {
+        let model = SandboxViewModel(client: DaemonSocketClient(sockPath: "/nonexistent/dbx.sock"))
+        model.request(.rm, sandboxId: "A", daemonManager: nil)
+        let id = model.pendingConfirmation!.id
+        model.confirmPending(expecting: id, daemonManager: nil)        // 立刻「确认」
+        XCTAssertNil(model.pendingConfirmation, "被取消")
+        XCTAssertEqual(model.submittedKinds, [], "什么都没有提交")
+    }
+
+    func testCallbacksFromAnotherDialogDoNotTouchTheCurrentOne() {
+        let model = SandboxViewModel(client: DaemonSocketClient(sockPath: "/nonexistent/dbx.sock"))
+        model.request(.stop, sandboxId: "A", daemonManager: nil)
+        let first = model.pendingConfirmation!.id
+        model.cancelPending(expecting: first)
+        model.request(.rm, sandboxId: "B", daemonManager: nil)
+        let second = model.pendingConfirmation!.id
+        XCTAssertNotEqual(first, second)
+        // 上一个对话框晚到的「确认」与「取消」。
+        model.confirmPending(expecting: first, now: Date().addingTimeInterval(5), daemonManager: nil)
+        XCTAssertEqual(model.pendingConfirmation?.id, second, "晚到的确认不执行、也不取消当前的")
+        XCTAssertEqual(model.submittedKinds, [])
+        model.cancelPending(expecting: first)
+        XCTAssertEqual(model.pendingConfirmation?.id, second, "晚到的取消不取消当前的")
+        // 当前这一个：等够了再确认，才执行。
+        model.confirmPending(expecting: second, now: Date().addingTimeInterval(5), daemonManager: nil)
+        XCTAssertNil(model.pendingConfirmation)
+        XCTAssertEqual(model.submittedKinds, ["rm"])
+    }
+
+    func testShownAtRestartsOnlyWhenThePromptChanges() {
+        let model = SandboxViewModel(client: DaemonSocketClient(sockPath: "/nonexistent/dbx.sock"))
+        XCTAssertNil(model.pendingShownAt)
+        model.request(.rm, sandboxId: "A", daemonManager: nil)
+        let firstShown = model.pendingShownAt
+        XCTAssertNotNil(firstShown)
+        model.request(.rm, sandboxId: "A", daemonManager: nil)      // 同一个提示再登记一次
+        XCTAssertEqual(model.pendingShownAt, firstShown, "同一个提示不重新计时")
+        model.request(.stop, sandboxId: "A", daemonManager: nil)
+        XCTAssertNotEqual(model.pendingShownAt, firstShown, "换了提示：重新计时")
+        model.cancelPending()
+        XCTAssertNil(model.pendingShownAt)
     }
 }

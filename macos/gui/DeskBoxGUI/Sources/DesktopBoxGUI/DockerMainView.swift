@@ -61,8 +61,9 @@ struct DockerMainView: View {
                // 确认完 Stop 马上点 Rm，Rm 的确认框一闪而过或根本不出现。
                isPresented: Binding(get: { viewModel.pendingConfirmation != nil }, set: { _ in }),
                presenting: viewModel.pendingConfirmation) { prompt in
-            Button(prompt.confirmLabel, role: .destructive) { viewModel.confirmPending(daemonManager: daemonManager) }
-            Button("取消", role: .cancel) { viewModel.cancelPending() }
+            // M78：把「这是哪个对话框的按钮」带上——别的对话框晚到的回调不作用于当前这一个。
+            Button(prompt.confirmLabel, role: .destructive) { viewModel.confirmPending(expecting: prompt.id, daemonManager: daemonManager) }
+            Button("取消", role: .cancel) { viewModel.cancelPending(expecting: prompt.id) }
         } message: { prompt in
             Text(prompt.message)
         }

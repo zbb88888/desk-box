@@ -63,7 +63,11 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
     ///「有没有发出不该发的请求」——请求是在后台线程发的，光看 daemon 一侧收到了什么会漏掉来不及发出去的。
     private(set) var submittedKinds: [String] = []
     /// M53：等用户确认的操作（nil = 没有）。
-    @Published var pendingConfirmation: ConfirmationPrompt?
+    @Published var pendingConfirmation: ConfirmationPrompt? {
+        didSet { if pendingConfirmation?.id != oldValue?.id { pendingShownAt = pendingConfirmation == nil ? nil : Date() } }
+    }
+    /// M78：当前这个确认是什么时候登记的（见 ConfirmationGate）。
+    private(set) var pendingShownAt: Date?
     @Published var daemonSkewNote: String?
     /// 最近一次查到的 daemon 修订号（nil = 没查到 / daemon 不认识版本查询）。
     @Published var daemonRevision: Int?
@@ -138,13 +142,26 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
     }
 
     /// 用户确认了：执行登记的那一个操作。
-    func confirmPending(daemonManager: DaemonProcessManager?,
+    /// - Parameters:
+    ///   - expecting: 发起这次确认的那个对话框对应的提示（按钮动作传入）。与当前待确认的不是同一个就什么都不做。
+    ///   - now: 仅测试用。
+    func confirmPending(expecting expectedID: String? = nil, now: Date = Date(), daemonManager: DaemonProcessManager?,
                         completion: (@MainActor @Sendable (Result<DaemonResponse, Error>) -> Void)? = nil) {
+        // M56 / M78：见 ConfirmationGate。（confirmPending 只会在主线程上被调用：按钮动作 / 自检。）
+        let quitting = MainActor.assumeIsolated { AppQuit.isQuitting }
+        switch ConfirmationGate.verdict(pendingID: pendingConfirmation?.id, expectedID: expectedID,
+                                        shownAt: pendingShownAt, now: now, quitting: quitting) {
+        case .ignore:
+            return
+        case .cancel:
+            LogStore.shared.append("confirmation ignored (too soon after it appeared, or the app is quitting); nothing was done")
+            pendingConfirmation = nil
+            return
+        case .execute:
+            break
+        }
         guard let prompt = pendingConfirmation else { return }
         pendingConfirmation = nil
-        // M56：App 正在退出时，对话框是被我们收起的，不是用户点了确认。
-        // （confirmPending 只会在主线程上被调用：按钮动作 / 自检。）
-        guard !MainActor.assumeIsolated({ AppQuit.isQuitting }) else { return }
         switch prompt.target {
         case .sandbox(let action, let sandboxId):
             guard let request = SandboxRowActions.request(for: action, sandboxId: sandboxId) else { return }
@@ -155,7 +172,11 @@ final class SandboxViewModel: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func cancelPending() { pendingConfirmation = nil }
+    /// - Parameter expecting: 同 confirmPending——别的对话框晚到的「取消」不取消当前这一个。
+    func cancelPending(expecting expectedID: String? = nil) {
+        if let expectedID, expectedID != pendingConfirmation?.id { return }
+        pendingConfirmation = nil
+    }
 
     // MARK: - M51：daemon 是否比这个 App 旧
 

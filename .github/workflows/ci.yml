@@ -24,6 +24,8 @@ jobs:
       - name: Lint CI workflow
         run: python3 macos/scripts/lint-ci-workflow.py .github/workflows/ci.yml
       - name: swift test
+        # M78：单元测试偶尔会挂住（本机见过一次，没有抓到是哪一条）。没有上限的话 CI 会挂 6 小时。
+        timeout-minutes: 20
         run: |
           # M73：必须 pipefail。此前这一步是 `swift test | tee`，而缺省的 shell 不带 pipefail——
           # 管道的退出码是 tee 的，**单元测试失败时这个 job 照样是绿的**（M72 的提交就是这样带着 2 个失败的测试通过了 CI）。
