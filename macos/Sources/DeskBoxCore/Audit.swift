@@ -63,9 +63,13 @@ public protocol AuditSink: Sendable {
 /// 测试与 POC 用的内存汇；发布实现需满足矩阵 §5 的证据格式。
 public final class InMemoryAuditSink: AuditSink, @unchecked Sendable {
     private let lock = NSLock()
-    private var storage: [AuditEvent] = []
+    private var storage: BoundedBuffer<AuditEvent>
 
-    public init() {}
+    /// M75：有上限。此前是一个只增不减的数组，而运行时对 guest 发来的**每一帧**都记一条——
+    /// 终端里输出多一点，常驻的 daemon 的内存就一直涨。满了丢最旧的。
+    public init(capacity: Int = GuestFrameLimits.maxAuditEvents) {
+        storage = BoundedBuffer(capacity: capacity)
+    }
 
     public func record(_ event: AuditEvent) {
         lock.lock()
@@ -76,6 +80,13 @@ public final class InMemoryAuditSink: AuditSink, @unchecked Sendable {
     public var events: [AuditEvent] {
         lock.lock()
         defer { lock.unlock() }
-        return storage
+        return storage.elements
+    }
+
+    /// 因为超出上限被丢掉的记录数。
+    public var droppedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.droppedCount
     }
 }

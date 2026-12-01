@@ -1934,6 +1934,38 @@ reconnect:
     pending_clear();
     for (;;) {
         dbx_test_fault("/workspace/.dbx-test-die-idle");
+#ifdef DBX_TEST_FAULTS
+        /* M75：**仅用于测试**——扮演一个不停发帧的 guest，验证宿主为每台沙箱保留的状态有上限。
+         *   /workspace/.dbx-test-flood-pty     一口气发 300000 条终端输出事件（没有人在取）
+         *   /workspace/.dbx-test-flood-broker  一口气发 200 个 broker 请求（绕过 guest 自己的 4 个槽位） */
+        if (access("/workspace/.dbx-test-flood-pty", F_OK) == 0) {
+            (void)unlink("/workspace/.dbx-test-flood-pty");
+            uint8_t junk[512];
+            memset(junk, 'x', sizeof(junk));
+            int sent = 0;
+            for (; sent < 300000; sent++) {
+                if (emit_pty_event(fd, record_mode, &response_sequence, 0, "output", junk, sizeof(junk), 0, 0, NULL) != 0) break;
+            }
+            char msg[96];
+            int mn = snprintf(msg, sizeof(msg), "Desk Box bootstrap: TEST FAULT — flooded %d pty events\n", sent);
+            (void)write(STDOUT_FILENO, msg, (size_t)mn);
+            fsync(STDOUT_FILENO);
+        }
+        if (access("/workspace/.dbx-test-flood-broker", F_OK) == 0) {
+            (void)unlink("/workspace/.dbx-test-flood-broker");
+            int sent = 0;
+            for (; sent < 200; sent++) {
+                char body[256];
+                int bn = snprintf(body, sizeof(body),
+                                  "{\"reqId\":%d,\"url\":\"https://example.com/\",\"savePath\":\"/workspace/inbound/flood\"}", 900000 + sent);
+                if (send_any_frame(fd, record_mode, 21, response_sequence++, NULL, body, (size_t)bn) != 0) break;
+            }
+            char msg[96];
+            int mn = snprintf(msg, sizeof(msg), "Desk Box bootstrap: TEST FAULT — flooded %d broker requests\n", sent);
+            (void)write(STDOUT_FILENO, msg, (size_t)mn);
+            fsync(STDOUT_FILENO);
+        }
+#endif
         struct pollfd pfds[3];
         pfds[0].fd = fd;
         pfds[0].events = POLLIN;

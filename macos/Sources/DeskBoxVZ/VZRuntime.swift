@@ -37,8 +37,12 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         var lastDecodedStats: SandboxStats?
         var pendingStatsRequestID: UUID?
         var pendingPtyOpenID: UUID?
-        var ptyEvents: [PtyEvent] = []
-        var wsAcks: [WsAckEvent] = []
+        /// M75：guest 发来、等客户端取走的事件——有上限（见 GuestFrameLimits）。
+        var ptyEvents = BoundedBuffer<PtyEvent>(capacity: GuestFrameLimits.maxPendingPtyEvents)
+        var wsAcks = BoundedBuffer<WsAckEvent>(capacity: GuestFrameLimits.maxPendingWsAcks)
+        /// M75：这台沙箱在途的 broker 请求。
+        var brokerLimiter = InFlightLimiter(limit: GuestFrameLimits.maxInFlightBrokerFetches)
+        var loggedGuestFloodKinds: Set<String> = []
         /// M23（INV-02）：该沙箱所属凭据域 + 本 VM 实例的唯一 ID（调度证据）。
         let domain: CredentialDomain
         let vmInstanceID: String
@@ -1027,15 +1031,15 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let opened = try await onQueue { () -> Bool in
                 let record = try self.require(handle)
-                guard let index = record.ptyEvents.firstIndex(where: {
+                guard let index = record.ptyEvents.elements.firstIndex(where: {
                     $0.type == .opened && $0.ptyId == 0
                 }) else { return false }
-                record.ptyEvents.remove(at: index)
+                _ = record.ptyEvents.remove(at: index)
                 return true
             }
             if opened { break }
             try await self.failIfControlLost(handle, waitingFor: "ptyOpen") { record in
-                record.ptyEvents.contains { $0.type == .opened && $0.ptyId == 0 }
+                record.ptyEvents.elements.contains { $0.type == .opened && $0.ptyId == 0 }
             }
             if Date() >= deadline { throw SandboxFailure(.bootstrapProofMismatch, "ptyOpen timeout") }
             try await Task.sleep(for: .milliseconds(40))
@@ -1067,7 +1071,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let exited = try await onQueue { () -> Bool in
                 let record = try self.require(handle)
-                let sawExit = record.ptyEvents.contains { $0.ptyId == 0 && $0.type == .exit }
+                let sawExit = record.ptyEvents.elements.contains { $0.ptyId == 0 && $0.type == .exit }
                 // 关闭之后这些输出没有人会读了。
                 record.ptyEvents.removeAll { $0.ptyId == 0 }
                 return sawExit
@@ -1096,7 +1100,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let events = try await onQueue { () -> [PtyEvent] in
                 let record = try self.require(handle)
-                let matched = record.ptyEvents.filter { $0.ptyId == 0 }
+                let matched = record.ptyEvents.elements.filter { $0.ptyId == 0 }
                 record.ptyEvents.removeAll { $0.ptyId == 0 }
                 return matched
             }
@@ -1115,7 +1119,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 try await Task.sleep(for: .milliseconds(60))
                 let trailing = try await onQueue { () -> [PtyEvent] in
                     let record = try self.require(handle)
-                    let matched = record.ptyEvents.filter { $0.ptyId == 0 }
+                    let matched = record.ptyEvents.elements.filter { $0.ptyId == 0 }
                     record.ptyEvents.removeAll { $0.ptyId == 0 }
                     return matched
                 }
@@ -1129,7 +1133,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
             }
             // M44：guest 的控制进程没了，终端不会再有输出——此前轮询会一直返回「还在运行、没有输出」。
             try await self.failIfControlLost(handle, waitingFor: "pty") { record in
-                record.ptyEvents.contains { $0.ptyId == 0 }
+                record.ptyEvents.elements.contains { $0.ptyId == 0 }
             }
             if Date() >= deadline {
                 return PtyPollResult(output: output, running: true, exitCode: nil, signal: nil)
@@ -1165,11 +1169,11 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let opened = try await onQueue { [requestID] () -> Int? in
                 let record = try self.require(handle)
-                guard let index = record.ptyEvents.firstIndex(where: {
+                guard let index = record.ptyEvents.elements.firstIndex(where: {
                     $0.type == .opened && $0.ptyId == 0
                 }) else { return nil }
-                let event = record.ptyEvents[index]
-                record.ptyEvents.remove(at: index)
+                let event = record.ptyEvents.elements[index]
+                _ = record.ptyEvents.remove(at: index)
                 _ = event
                 return 0
             }
@@ -1195,7 +1199,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let events = try await onQueue { () -> [PtyEvent] in
                 let record = try self.require(handle)
-                let matched = record.ptyEvents.filter { $0.ptyId == 0 }
+                let matched = record.ptyEvents.elements.filter { $0.ptyId == 0 }
                 record.ptyEvents.removeAll { $0.ptyId == 0 }
                 return matched
             }
@@ -1216,7 +1220,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 try await Task.sleep(for: .milliseconds(120))
                 let trailing = try await onQueue { () -> [PtyEvent] in
                     let record = try self.require(handle)
-                    let matched = record.ptyEvents.filter { $0.ptyId == 0 }
+                    let matched = record.ptyEvents.elements.filter { $0.ptyId == 0 }
                     record.ptyEvents.removeAll { $0.ptyId == 0 }
                     return matched
                 }
@@ -1292,9 +1296,9 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         while true {
             let ack = try await onQueue { () -> WsAckEvent? in
                 let record = try self.require(handle)
-                guard let index = record.wsAcks.firstIndex(where: { $0.wsId == snapshot.wsId }) else { return nil }
-                let event = record.wsAcks[index]
-                record.wsAcks.remove(at: index)
+                guard let index = record.wsAcks.elements.firstIndex(where: { $0.wsId == snapshot.wsId }) else { return nil }
+                let event = record.wsAcks.elements[index]
+                _ = record.wsAcks.remove(at: index)
                 return event
             }
             if let ack {
@@ -1304,7 +1308,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
                 return ack
             }
             try await self.failIfControlLost(handle, waitingFor: "workspace sync") { record in
-                record.wsAcks.contains { $0.wsId == snapshot.wsId }
+                record.wsAcks.elements.contains { $0.wsId == snapshot.wsId }
             }
             if Date() >= deadline { throw SandboxFailure(.bootstrapProofMismatch, "workspace sync timeout") }
             try await Task.sleep(for: .milliseconds(40))
@@ -1519,7 +1523,23 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         record.socketDelegate = delegate
     }
 
+    /// M75：guest 发帧的速度超过了宿主愿意为它保留的量。每台沙箱、每一类只记一次日志。
+    private func noteGuestFlood(_ record: Record, what: String) {
+        guard record.loggedGuestFloodKinds.insert(what).inserted else { return }
+        fputs("runtime: sandbox \(record.request.sandboxID) is sending \(what) faster than they are consumed; older ones are being dropped\n", stderr)
+    }
+
     private func handleBrokerFetch(_ request: BrokerFetchRequest, record: Record) {
+        // M75：每台沙箱同时在途的出站请求有上限。此前 guest 每发一帧宿主就起一个请求——
+        // 被攻破的 guest 可以让宿主无限并发地向 allowlist 里的主机发请求。
+        guard record.brokerLimiter.tryAcquire() else {
+            self.noteGuestFlood(record, what: "broker 请求")
+            self.sendBrokerEnd(record, request: request, status: 0, ok: false,
+                               error: "DBX-BROKER-BUSY: 这台沙箱已有 \(GuestFrameLimits.maxInFlightBrokerFetches) 个出站请求在途")
+            return
+        }
+        var acquired = true
+        defer { if acquired { record.brokerLimiter.release() } }
         guard let configDir = brokerConfigDir else {
             self.sendBrokerEnd(record, request: request, status: 0, ok: false, error: "broker not configured")
             return
@@ -1559,7 +1579,11 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         }
         let handle = SandboxHandle(sandboxID: record.request.sandboxID, bootID: record.boot.bootID,
                                    domainID: domain.domainID)
+        acquired = false       // 名额交给下面的任务，它结束时归还
         Task {
+            defer {
+                Task { try? await self.onQueue { (try? self.require(handle))?.brokerLimiter.release() } }
+            }
             do {
                 let policy = try BrokerPolicy.load(from: policyURL)
                 let credentials = credsURL.map { CredentialBroker.load(from: $0) }
@@ -1640,7 +1664,13 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         }
         if frame.kind == .ptyEvent {
             if let event = try? JSONDecoder().decode(PtyEvent.self, from: frame.payload) {
-                record.ptyEvents.append(event)
+                // M75：只有 ptyId 0 的事件会被取走（协议里同一时刻只有一个终端会话）；别的直接丢。
+                // 满了先丢最旧的**输出**——opened / exit 是会话的状态，丢了客户端会一直等。
+                if event.ptyId == 0 {
+                    if record.ptyEvents.append(event, evictable: { $0.type == .output }) { self.noteGuestFlood(record, what: "终端事件") }
+                } else {
+                    self.noteGuestFlood(record, what: "ptyId 不是 0 的终端事件")
+                }
             } else {
                 recordAudit(record, action: .channelEvent, decision: .error(.bootstrapProofMismatch, "ptyEvent payload decode failed"))
             }
@@ -1649,7 +1679,7 @@ public final class VZRuntime: SandboxRuntime, @unchecked Sendable {
         }
         if frame.kind == .wsAck {
             if let ack = try? JSONDecoder().decode(WsAckEvent.self, from: frame.payload) {
-                record.wsAcks.append(ack)
+                if record.wsAcks.append(ack) { self.noteGuestFlood(record, what: "workspace 同步确认") }
             } else {
                 recordAudit(record, action: .channelEvent, decision: .error(.bootstrapProofMismatch, "wsAck payload decode failed"))
             }

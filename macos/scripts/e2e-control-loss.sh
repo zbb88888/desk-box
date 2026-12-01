@@ -212,5 +212,41 @@ fi
 "$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
 [ "$("$BIN" ps --daemon-sock "$SOCK" 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && pass "L9 没有遗留沙箱" || fail "L9 遗留：$("$BIN" ps --daemon-sock "$SOCK" 2>&1 | head -3)"
 "$BIN" shutdown --daemon-sock "$SOCK" >/dev/null 2>&1
+
+# ---------- L10（M75）：不停发帧的 guest 不能把 daemon 的内存撑大 ----------
+# 威胁模型里 guest 不可信。夹具扮演一个被攻破的 guest：一口气发 300000 条终端输出事件（每条 512 字节，
+# 没有任何客户端在取），再发 200 个 broker 请求。此前宿主把它们全部留在内存里 / 全部并发执行。
+SOCK="$E2E_WORK/d4.sock"
+e2e_start_daemon "$SOCK" "$E2E_WORK/daemon4.log" || die "第四个 daemon 未就绪"
+FLOOD_DAEMON=$DAEMON_PID
+rss_mb() { echo $(( $(ps -o rss= -p "$1" 2>/dev/null | tr -d ' ' || echo 0) / 1024 )); }
+run_sandbox "$FAULT_MANIFEST"
+x 8 'echo warm'
+RSS_BEFORE=$(rss_mb "$FLOOD_DAEMON")
+x 8 'touch /workspace/.dbx-test-flood-pty; echo armed'
+[ "$RC" = 0 ] && [ "$(cat "$O")" = armed ] && pass "L10 对照：终端事件洪水已布置" || fail "L10 arm rc=$RC err=[$(cat "$E")]"
+# guest 是单线程的：洪水发完之前不会处理下一条请求。这条 exec 返回 = 洪水已经发完。
+x 120 'echo after-flood'
+[ "$RC" = 0 ] && [ "$(cat "$O")" = after-flood ] && pass "L10 洪水之后沙箱照常应答（洪水用了 ${MS}ms）" || fail "L10 洪水之后 rc=$RC ${MS}ms err=[$(head -c 200 "$E")]"
+grep -q 'is sending 终端事件 faster' "$E2E_WORK/daemon4.log" \
+  && pass "L10 对照：guest 确实发出了洪水（宿主记录了「发得比取得快，旧的被丢弃」）" || fail "L10 没有洪水的痕迹：$(tail -2 "$E2E_WORK/daemon4.log" | cut -c1-160)"
+RSS_AFTER=$(rss_mb "$FLOOD_DAEMON")
+GROWTH=$(( RSS_AFTER - RSS_BEFORE ))
+# 300000 条 × 约 1KiB（十六进制编码的 512 字节）≈ 300MiB，另加同样多的审计记录——没有上限的话。
+[ "$GROWTH" -lt 100 ] && pass "L10 daemon 的内存只涨了 ${GROWTH}MiB（${RSS_BEFORE} → ${RSS_AFTER}MiB；没有上限时约 300MiB 以上）" \
+  || fail "L10 daemon 的内存涨了 ${GROWTH}MiB（${RSS_BEFORE} → ${RSS_AFTER}MiB）"
+[ "$(grep -c 'is sending 终端事件 faster' "$E2E_WORK/daemon4.log")" = 1 ] && pass "L10 宿主日志只记了一行（没有每帧一行）" || fail "L10 洪水日志 $(grep -c 'is sending' "$E2E_WORK/daemon4.log") 行"
+PTY_AFTER=$(python3 "$E2E_ROOT/scripts/lib/pty_client.py" "$SOCK" roundtrip "$ID" "after-flood-pty" 2>&1)
+[ "$PTY_AFTER" = OK ] && pass "L10 洪水之后终端照常可用（积压的垃圾事件不影响新会话）" || fail "L10 洪水之后终端：$PTY_AFTER"
+# broker 洪水：200 个请求，宿主每台沙箱最多 4 个在途。
+x 8 'touch /workspace/.dbx-test-flood-broker; echo armed'
+x 60 'echo after-broker-flood'
+[ "$RC" = 0 ] && [ "$(cat "$O")" = after-broker-flood ] && pass "L10 broker 请求洪水之后沙箱照常应答" || fail "L10 broker 洪水之后 rc=$RC err=[$(head -c 200 "$E")]"
+sleep 1
+grep -q 'is sending broker 请求 faster' "$E2E_WORK/daemon4.log" && [ "$(state_of "$ID")" = running ] \
+  && pass "L10 超出并发上限的 broker 请求被拒绝（宿主有记录），沙箱仍是 running" || fail "L10 broker 洪水：state=$(state_of "$ID") log=$(grep -c 'is sending' "$E2E_WORK/daemon4.log")"
+kill -0 "$FLOOD_DAEMON" 2>/dev/null && pass "L10 daemon 仍在运行" || fail "L10 daemon 不在了"
+"$BIN" rm --daemon-sock "$SOCK" "$ID" --force >/dev/null 2>&1
+"$BIN" shutdown --daemon-sock "$SOCK" >/dev/null 2>&1
 SOCK="$MAIN_SOCK"
 e2e_finish
