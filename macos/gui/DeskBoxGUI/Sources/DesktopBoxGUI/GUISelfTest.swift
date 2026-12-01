@@ -400,7 +400,9 @@ final class GUISelfTest: @unchecked Sendable {
             return step("skew-note", false, "没有提示；revision=\(String(describing: viewModel.daemonRevision)) error=\(viewModel.errorText ?? "nil")")
         }
         let note = viewModel.daemonSkewNote ?? ""
-        guard note.contains("不认识版本查询"), note.contains("重启 daemon"), note.contains("崩溃"), viewModel.daemonRevision == nil else {
+        // 点名了它缺的修复（不写死是哪一条——那份清单每加一条严重修复都会变）。
+        guard note.contains("不认识版本查询"), note.contains("重启 daemon"), note.contains("它缺少的修复包括："),
+              viewModel.daemonRevision == nil else {
             return step("skew-note", false, note)
         }
         step("skew-note", true, note)

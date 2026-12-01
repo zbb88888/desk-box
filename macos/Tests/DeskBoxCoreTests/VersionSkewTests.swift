@@ -38,7 +38,6 @@ final class VersionSkewTests: XCTestCase {
     func testHeadlineFixesPutSevereOnesFirst() {
         let all = BuildRevision.headlineFixes(daemonRevision: nil)
         XCTAssertEqual(all.count, 3)
-        XCTAssertTrue(all.contains { $0.contains("崩溃") }, "不知道多旧时必须点名崩溃那一条：\(all)")
         // 不写死具体是哪一条（M72 加了一条新的严重修复，写死的断言就失败了——而 CI 当时没能发现，见 M73）。
         let severe = BuildRevision.notableDaemonFixes.filter(\.severe)
         XCTAssertEqual(all[0], severe.last?.summary, "严重的里面新的在前：\(all)")
