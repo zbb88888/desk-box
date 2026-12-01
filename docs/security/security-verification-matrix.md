@@ -36,9 +36,9 @@
 > 再对产出的文件运行 `summarize --markdown` 并替换下表。`e2e-evidence.py check <文件>` 的退出码：
 > 0 = 可作为发布证据，3 = 无失败但不完整，1 = 失败或证据无效。
 
-证据文件：[`evidence/e2e-20261201T023535Z-6b6d713.json`](evidence/e2e-20261201T023535Z-6b6d713.json)
+证据文件：[`evidence/e2e-20261201T033907Z-9341cf7.json`](evidence/e2e-20261201T033907Z-9341cf7.json)
 
-证据：commit 6b6d713 · 2026-12-01T02:35:35Z · macOS 27.2.1 (26B131) Mac14,6
+证据：commit 9341cf7 · 2026-12-01T03:39:07Z · macOS 27.2.1 (26B131) Mac14,6
 
 | 不变量 | e2e 结果 | 相关套件 | 未验证的断言 |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@
 整体结论：完整通过
 可作为发布证据（自动化真机套件部分）。
 
-**验证欠账**（`e2e-evidence.py debt`，见 `docs/design/m65-verification-debt.md`）：最新证据 2026-12-01T02:35:35Z（commit 6b6d713）：0 条断言没有被验证。
+**验证欠账**（`e2e-evidence.py debt`，见 `docs/design/m65-verification-debt.md`）：最新证据 2026-12-01T03:39:07Z（commit 9341cf7）：0 条断言没有被验证。
 
 **如何读这张表**
 
